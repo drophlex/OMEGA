@@ -57,27 +57,60 @@ struct HelpOverlay : juce::Component
 struct LicencePanel : juce::Component
 {
     juce::TextEditor email, key;
-    juce::TextButton buy, bundle, activate, close;
+    juce::TextButton buy, bundle, activate, close, deact;
     juce::String status; bool ok = false;
+    static bool es() { return om::langFlag().load() == 1; }
     std::function<void()> onDone;
     LicencePanel()
     {
         for (auto* t : { &email, &key }) { addAndMakeVisible (*t); t->setFont (mono (14)); }
         key.setMultiLine (true); key.setReturnKeyStartsNewLine (false);
-        for (auto* b : { &buy, &bundle, &activate, &close }) addAndMakeVisible (*b);
+        for (auto* b : { &buy, &bundle, &activate, &close, &deact }) addAndMakeVisible (*b);
         buy.setColour (juce::TextButton::buttonOnColourId, KEY); buy.setToggleState (true, juce::dontSendNotification);
         bundle.setColour (juce::TextButton::buttonOnColourId, C::cyan); bundle.setToggleState (true, juce::dontSendNotification);
         activate.setColour (juce::TextButton::buttonOnColourId, C::ink); activate.setColour (juce::TextButton::textColourOnId, C::paper);
         activate.setToggleState (true, juce::dontSendNotification);
         buy.onClick = [] { juce::URL (kBuyOmega).launchInDefaultBrowser(); };
         bundle.onClick = [] { juce::URL (kBuyBundle).launchInDefaultBrowser(); };
-        activate.onClick = [this] { ok = OmegaProcessor::activate (email.getText(), key.getText()); status = ok ? tr ("actOk") : tr ("actBad"); repaint(); if (ok && onDone) onDone(); };
+        activate.onClick = [this]
+        {
+            status = psl::act::text ("wait", es()); ok = true; activate.setEnabled (false); repaint();
+            const auto e = email.getText(), k = key.getText();
+            juce::Component::SafePointer<LicencePanel> sp (this);
+            juce::Thread::launch ([sp, e, k]
+            {
+                const auto r = OmegaProcessor::activate (e, k);
+                juce::MessageManager::callAsync ([sp, r]
+                {
+                    if (sp == nullptr) return;
+                    sp->ok = r.status == psl::act::Status::ok || r.status == psl::act::Status::offline;
+                    sp->status = psl::act::resultText (r, es()); sp->activate.setEnabled (true); sp->refresh();
+                    if (sp->ok && sp->onDone) sp->onDone();
+                });
+            });
+        };
+        deact.onClick = [this]
+        {
+            status = psl::act::text ("wait", es()); deact.setEnabled (false); repaint();
+            juce::Component::SafePointer<LicencePanel> sp (this);
+            juce::Thread::launch ([sp]
+            {
+                const bool done = OmegaProcessor::deactivate();
+                juce::MessageManager::callAsync ([sp, done]
+                {
+                    if (sp == nullptr) return;
+                    sp->ok = done; sp->status = psl::act::text (done ? "deactOk" : "deactFail", es()); sp->deact.setEnabled (true); sp->refresh();
+                    if (sp->onDone) sp->onDone();
+                });
+            });
+        };
         close.onClick = [this] { setVisible (false); };
         refresh();
     }
     void refresh()
     {
         buy.setButtonText (tr ("buyOmega")); bundle.setButtonText (tr ("buyBundle")); activate.setButtonText (tr ("activate")); close.setButtonText (tr ("close"));
+        deact.setButtonText (psl::act::text ("deact", es())); deact.setVisible (OmegaProcessor::licence().licensed.load());
         email.setTextToShowWhenEmpty (tr ("email"), C::grey); key.setTextToShowWhenEmpty (tr ("key"), C::grey);
         repaint();
     }
@@ -105,6 +138,7 @@ struct LicencePanel : juce::Component
         in.removeFromTop (14); email.setBounds (in.removeFromTop (34)); in.removeFromTop (8); key.setBounds (in.removeFromTop (70));
         auto b = in.removeFromBottom (40);
         close.setBounds (b.removeFromRight (120)); b.removeFromRight (10); activate.setBounds (b.removeFromRight (170));
+        deact.setBounds (b.removeFromLeft (170));
     }
     void mouseDown (const juce::MouseEvent& e) override { if (! box().contains (e.getPosition())) setVisible (false); }
 };

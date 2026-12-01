@@ -65,7 +65,7 @@ Everything comes **in English**; press **ES** (top right) for **Spanish**.
 
 - 🎹 **Descarga:** [último release](https://github.com/drophlex/OMEGA/releases/latest). Mac: clic derecho en **install-mac.command** › **Abrir**. Windows: doble clic en **install-windows.bat**.
 - 📘 **Manual en español:** [PDF](manual/Omega-Manual-ES.pdf) · [inglés + español](manual/Omega-Manual-EN-ES.pdf).
-- 💳 **Precio:** **15 días completos de prueba**, luego **US$49** (paquete con CONSTELLATION **US$69**), un solo pago, todas tus computadoras.
+- 💳 **Precio:** **15 días completos de prueba**, luego **US$49** (paquete con CONSTELLATION **US$69**), un solo pago, hasta 2 computadoras a la vez (con DESACTIVAR pasas la licencia a otra).
 
 **Guía rápida.** OMEGA al final del Master → **Entrada auto** → elige un **Universo** → arrastra la **galaxia** → **Objetivo: Streaming −14** → **Ajustar al objetivo** → **COMPARAR**.
 
