@@ -1,5 +1,6 @@
 // OMEGA — by Polaris Sound Lab (Mérida, Yucatán). Design: Dark Funk Durcal.
 #include "PluginProcessor.h"
+#include <mutex>
 #include "PluginEditor.h"
 #include "Lang.h"
 #include "LicenceKey.h"
@@ -67,11 +68,13 @@ OmegaProcessor::OmegaProcessor()
     for (auto& m : matchCurve) m.store (0.0f);
     specOutFast.fill (-80); specOutLong.fill (-80); specInLong.fill (-80); spectrumLine.fill (-90);
     licence();
+    { static std::atomic<bool> once { false }; if (! once.exchange (true)) licenceCheck.startThread (juce::Thread::Priority::low); }
     startTimerHz (30);
 }
 
 OmegaProcessor::~OmegaProcessor()
 {
+    licenceCheck.stopThread (12000);
     stopTimer();
     if (renderThread) renderThread->stopThread (4000);
 }
@@ -465,23 +468,63 @@ OmegaProcessor::Licence& OmegaProcessor::licence()
         if (first > now) first = now;
         l.daysLeft = juce::jmax (0, 15 - (int) std::floor ((double) (now - first) / 86400000.0));
         if (xml != nullptr && verifyKey (xml->getStringAttribute ("email"), xml->getStringAttribute ("key")))
-        { l.licensed = true; l.owner = normEmail (xml->getStringAttribute ("email")); }
+        { l.owner = normEmail (xml->getStringAttribute ("email")); l.licensed = psl::act::allowed (*xml, "OMEGA", l.owner); }
         return l;
     }();
     return L;
 }
 
-bool OmegaProcessor::activate (const juce::String& email, const juce::String& key)
+namespace { std::mutex& licenceLock() { static std::mutex m; return m; } }
+
+psl::act::Result OmegaProcessor::activate (const juce::String& email, const juce::String& key)
 {
-    if (! verifyKey (email, key)) return false;
+    psl::act::Result r;
+    if (! verifyKey (email, key)) { r.status = psl::act::Status::badKey; return r; }
+    const std::lock_guard<std::mutex> g (licenceLock());
     auto f = licenceFile();
     std::unique_ptr<juce::XmlElement> xml (juce::XmlDocument::parse (f));
     if (xml == nullptr) xml = std::make_unique<juce::XmlElement> ("licence");
-    xml->setAttribute ("email", normEmail (email));
-    xml->setAttribute ("key", key.retainCharacters ("0123456789abcdefABCDEF"));
+    const auto em = normEmail (email), k = key.retainCharacters ("0123456789abcdefABCDEF");
+    r = psl::act::activateOnline (*xml, "OMEGA", em, k);
+    auto& l = licence();
+    if (r.status == psl::act::Status::ok || r.status == psl::act::Status::offline)
+    { xml->setAttribute ("email", em); xml->setAttribute ("key", k); l.owner = em; }
     f.getParentDirectory().createDirectory(); xml->writeTo (f);
-    auto& l = licence(); l.licensed = true; l.owner = normEmail (email);
+    l.licensed = (r.status == psl::act::Status::ok || r.status == psl::act::Status::offline) && psl::act::allowed (*xml, "OMEGA", em);
+    l.online = r.status == psl::act::Status::full ? 1 : r.status == psl::act::Status::offline ? 2 : 0;
+    l.others = r.machines;
+    return r;
+}
+
+bool OmegaProcessor::deactivate()
+{
+    const std::lock_guard<std::mutex> g (licenceLock());
+    auto f = licenceFile();
+    std::unique_ptr<juce::XmlElement> xml (juce::XmlDocument::parse (f));
+    if (xml == nullptr) return false;
+    const auto em = xml->getStringAttribute ("email"), k = xml->getStringAttribute ("key");
+    if (! psl::act::deactivateOnline ("OMEGA", em, k)) return false;
+    for (auto* a : { "email", "key", "tok", "exp", "mid", "grace", "gmid", "act" }) xml->removeAttribute (a);
+    xml->writeTo (f);
+    auto& l = licence(); l.licensed = false; l.owner = {}; l.online = 0; l.others = {};
     return true;
+}
+
+void OmegaProcessor::checkOnline()
+{
+    const std::lock_guard<std::mutex> g (licenceLock());
+    auto f = licenceFile();
+    std::unique_ptr<juce::XmlElement> xml (juce::XmlDocument::parse (f));
+    if (xml == nullptr) return;
+    const auto em = normEmail (xml->getStringAttribute ("email")), k = xml->getStringAttribute ("key");
+    if (! verifyKey (em, k)) return;
+    auto& l = licence();
+    if (! psl::act::renewDue (*xml) && l.licensed.load()) return;
+    const auto r = psl::act::activateOnline (*xml, "OMEGA", em, k);
+    xml->writeTo (f);
+    l.licensed = psl::act::allowed (*xml, "OMEGA", em);
+    l.online = r.status == psl::act::Status::full ? 1 : r.status == psl::act::Status::offline ? 2 : 0;
+    l.others = r.machines;
 }
 
 juce::AudioProcessorEditor* OmegaProcessor::createEditor() { return new OmegaEditor (*this); }

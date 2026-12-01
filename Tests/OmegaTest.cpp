@@ -35,6 +35,7 @@ struct Mix
     }
 };
 
+static bool actOk (const psl::act::Result& r) { return r.status == psl::act::Status::ok || r.status == psl::act::Status::offline; }
 int main()
 {
     juce::ScopedJuceInitialiser_GUI gui;
@@ -138,9 +139,9 @@ int main()
             juce::Image img (juce::Image::ARGB, 1240, 800, true); { juce::Graphics g (img); ed->paintEntireComponent (g, true); }
             juce::File f ("/home/claude/omega/build/omega_licence.png"); f.deleteFile(); juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
         }
-        check (! OmegaProcessor::activate ("someone@example.com", "ABCDEF12"), "bad key rejected");
+        check (! actOk (OmegaProcessor::activate ("someone@example.com", "ABCDEF12")), "bad key rejected");
         const auto tk = juce::SystemStats::getEnvironmentVariable ("OMEGA_TEST_KEY", {}), te = juce::SystemStats::getEnvironmentVariable ("OMEGA_TEST_EMAIL", {});
-        if (tk.isNotEmpty()) check (OmegaProcessor::activate (te.toUpperCase(), tk), "valid OMEGA key accepted (case-insensitive e-mail)");
+        if (tk.isNotEmpty()) check (actOk (OmegaProcessor::activate (te.toUpperCase(), tk)), "valid OMEGA key accepted (case-insensitive e-mail)");
         else std::printf ("        (no OMEGA_TEST_KEY: activation test skipped)\n");
     }
 

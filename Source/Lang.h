@@ -39,10 +39,10 @@ inline juce::String tr (const char* key)
         { "trial", "Trial: %d days left", "Prueba: quedan %d días" }, { "buy", "Buy licence", "Comprar licencia" }, { "licensed", "Licensed", "Con licencia" },
         { "licTitle", "OMEGA licence", "Licencia de OMEGA" },
         { "licText", "Everything is unlocked for 15 days. After that OMEGA passes the audio through untouched until you activate a licence.\n\n"
-                     "One licence = one person, all your computers, Mac and Windows, VST3 and AU, every 1.x update.\n\n"
+                     "One licence = one person, up to 2 computers at a time (DEACTIVATE frees one), Mac and Windows, VST3 and AU, every 1.x update.\n\n"
                      "1. Press BUY (PayPal).  2. Your key arrives by e-mail at the address you paid with.  3. Paste e-mail and key here and press ACTIVATE.",
                      "Todo está desbloqueado durante 15 días. Después OMEGA deja pasar el audio sin procesar hasta que actives una licencia.\n\n"
-                     "Una licencia = una persona, todas tus computadoras, Mac y Windows, VST3 y AU, todas las actualizaciones 1.x.\n\n"
+                     "Una licencia = una persona, hasta 2 computadoras a la vez (DESACTIVAR libera una), Mac y Windows, VST3 y AU, todas las actualizaciones 1.x.\n\n"
                      "1. Presiona COMPRAR (PayPal).  2. Tu llave llega por correo a la dirección con la que pagaste.  3. Pega correo y llave aquí y presiona ACTIVAR." },
         { "buyOmega", "OMEGA  US$49", "OMEGA  US$49" }, { "buyBundle", "OMEGA + CONSTELLATION  US$69", "OMEGA + CONSTELLATION  US$69" },
         { "email", "E-mail", "Correo" }, { "key", "Licence key", "Llave de licencia" }, { "activate", "ACTIVATE", "ACTIVAR" },

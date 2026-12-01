@@ -1,5 +1,6 @@
 // OMEGA — by Polaris Sound Lab (Mérida, Yucatán). Design: Dark Funk Durcal.
 #pragma once
+#include "PSLActivation.h"
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "Engine.h"
@@ -74,14 +75,25 @@ public:
     struct Licence
     {
         std::atomic<bool> licensed { false }; juce::String owner; std::atomic<int> daysLeft { 15 };
+        std::atomic<int> online { 0 };       // 0 checked or not needed, 1 this licence is full, 2 the server could not be reached (grace)
+        juce::StringArray others;            // the computers holding it, when full
         Licence() = default;
         Licence (Licence&& o) : licensed (o.licensed.load()), owner (o.owner), daysLeft (o.daysLeft.load()) {}
         bool expired() const noexcept { return ! licensed.load() && daysLeft.load() <= 0; }
     };
     static Licence& licence();
-    static bool activate (const juce::String& email, const juce::String& key);
+    static psl::act::Result activate (const juce::String& email, const juce::String& key);   // blocking (network)
+    static bool deactivate();                                                                     // blocking (network)
+    static void checkOnline();                                                                    // blocking: renew / first check
 
 private:
+    struct LicenceCheck : juce::Thread
+    {
+        LicenceCheck() : juce::Thread ("PSL licence") {}
+        void run() override { if (wait (3000) || threadShouldExit()) return; OmegaProcessor::checkOnline(); }
+    };
+    LicenceCheck licenceCheck;
+
     void timerCallback() override;
     void fillSettings (om::Settings&);
     void analyseFifo();
