@@ -6,8 +6,8 @@ using namespace psl;
 
 namespace
 {
-const char* kBuyOmega  = "https://www.paypal.com/cgi-bin/webscr?cmd=_xclick&business=drophlex%40gmail.com&item_name=OMEGA%20licence%20(send%20your%20e-mail)&amount=49.00&currency_code=USD&no_shipping=1";
-const char* kBuyBundle = "https://www.paypal.com/cgi-bin/webscr?cmd=_xclick&business=drophlex%40gmail.com&item_name=OMEGA%20%2B%20CONSTELLATION%20licences%20(send%20your%20e-mail)&amount=69.00&currency_code=USD&no_shipping=1";
+const char* kBuyOmega  = "https://licencias.polarissoundlab.com/buy/OMEGA";
+const char* kBuyBundle = "https://licencias.polarissoundlab.com/buy/BUNDLE";
 const juce::Colour KEY = C::orange;
 
 struct UStyle { juce::Colour col; const char* kana; const char* code; };
