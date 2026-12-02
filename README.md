@@ -40,8 +40,8 @@ Everything comes **in English**; press **ES** (top right) for **Spanish**.
 
 <img src="docs/images/omega_es.png" width="430" align="right" alt="OMEGA in Spanish">
 
-1. Download **OMEGA-macOS.zip** or **OMEGA-Windows.zip** from the **[latest release](https://github.com/drophlex/OMEGA/releases/latest)**.
-2. Mac: right-click **install-mac.command** → **Open**. Windows: double-click **install-windows.bat** → **Yes**.
+1. Download **OMEGA-macOS.pkg** or **OMEGA-Windows-Setup.exe** from the **[latest release](https://github.com/drophlex/OMEGA/releases/latest)**.
+2. Double-click it and follow the installer (VST3 on Windows, VST3 + AU on Mac). If Windows says *protected your PC*: **More info → Run anyway**.
 3. Put **OMEGA** at the end of your Master.
 4. **Auto input** → pick a **Universe** → drag the **galaxy** → **Target: Streaming −14** → **Match target**.
 5. **COMPARE** to decide with your ears, not with volume.
