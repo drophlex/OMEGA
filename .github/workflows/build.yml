@@ -35,33 +35,52 @@ jobs:
       - name: Build
         run: cmake --build build --config Release --parallel 4
 
-      - name: Package (macOS)
-        if: matrix.name == 'macOS'
+      - name: Signing certificates (macOS, only when the Apple Developer secrets exist)
+        if: matrix.name == 'macOS' && env.MAC_CERTS_P12 != ''
+        env:
+          MAC_CERTS_P12: ${{ secrets.MAC_CERTS_P12 }}
+          MAC_CERTS_PASSWORD: ${{ secrets.MAC_CERTS_PASSWORD }}
         run: |
-          mkdir -p dist/OMEGA-macOS
-          cp -R build/Omega_artefacts/Release/VST3/Omega.vst3 dist/OMEGA-macOS/
-          cp -R build/Omega_artefacts/Release/AU/Omega.component dist/OMEGA-macOS/
-          codesign --force --deep -s - dist/OMEGA-macOS/Omega.vst3
-          codesign --force --deep -s - dist/OMEGA-macOS/Omega.component
-          cp installer/install-mac.command dist/OMEGA-macOS/
-          chmod +x dist/OMEGA-macOS/install-mac.command
-          cp manual/*.pdf dist/OMEGA-macOS/
-          cd dist && ditto -c -k --keepParent OMEGA-macOS OMEGA-macOS.zip
+          echo "$MAC_CERTS_P12" | base64 --decode > certs.p12
+          security create-keychain -p ci build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p ci build.keychain
+          security import certs.p12 -k build.keychain -P "$MAC_CERTS_PASSWORD" -T /usr/bin/codesign -T /usr/bin/productbuild
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci build.keychain
+          rm certs.p12
 
-      - name: Package (Windows)
+      - name: Package (macOS) — OMEGA-macOS.pkg
+        if: matrix.name == 'macOS'
+        env:
+          MAC_APP_IDENTITY: ${{ secrets.MAC_APP_IDENTITY }}
+          MAC_PKG_IDENTITY: ${{ secrets.MAC_PKG_IDENTITY }}
+          NOTARY_APPLE_ID: ${{ secrets.NOTARY_APPLE_ID }}
+          NOTARY_TEAM_ID: ${{ secrets.NOTARY_TEAM_ID }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+        run: |
+          mkdir -p dist stage
+          cp -R build/Omega_artefacts/Release/VST3/Omega.vst3 stage/
+          cp -R build/Omega_artefacts/Release/AU/Omega.component stage/
+          bash installer/make-pkg.sh OMEGA "$(cat VERSION | tr -d '[:space:]')" com.polarissoundlab.omega stage dist/OMEGA-macOS.pkg
+          cp manual/Omega-Manual-EN.pdf manual/Omega-Manual-ES.pdf dist/
+
+      - name: Package (Windows) — OMEGA-Windows-Setup.exe
         if: matrix.name == 'Windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path dist/OMEGA-Windows | Out-Null
-          Copy-Item -Recurse build/Omega_artefacts/Release/VST3/Omega.vst3 dist/OMEGA-Windows/
-          Copy-Item installer/install-windows.bat dist/OMEGA-Windows/
-          Copy-Item manual/*.pdf dist/OMEGA-Windows/
-          Compress-Archive -Path dist/OMEGA-Windows -DestinationPath dist/OMEGA-Windows.zip
+          New-Item -ItemType Directory -Force -Path stage, dist | Out-Null
+          Copy-Item -Recurse build/Omega_artefacts/Release/VST3/Omega.vst3 stage/
+          Copy-Item manual/Omega-Manual-EN.pdf, manual/Omega-Manual-ES.pdf stage/
+          $v = (Get-Content VERSION -Raw).Trim()
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\iscc.exe" /Qp "/DAppName=OMEGA" "/DAppVer=$v" "/DBundle=Omega.vst3" "/DStage=$PWD\stage" "/DAppGuid={{de337fa4-7e99-42f8-a6e3-a9836968b302}" "/DOutName=OMEGA-Windows-Setup" "/DManualEN=Omega-Manual-EN.pdf" "/DManualES=Omega-Manual-ES.pdf" "/O$PWD\dist" installer/windows.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - uses: actions/upload-artifact@v4
         with:
           name: OMEGA-${{ matrix.name }}
-          path: dist/*.zip
+          path: |
+            dist/*.pkg
+            dist/*.exe
 
       - name: Read version
         id: ver
@@ -76,15 +95,17 @@ jobs:
           name: OMEGA ${{ steps.ver.outputs.v }}
           target_commitish: ${{ github.sha }}
           make_latest: true
-          files: dist/*.zip
+          files: |
+            dist/*.pkg
+            dist/*.exe
           overwrite_files: true
           body: |
             ✦ **OMEGA ${{ steps.ver.outputs.v }}** — the last plug-in on your master. 15-day full trial, then a US$49 licence (OMEGA + CONSTELLATION bundle US$69).
 
-            **macOS** (Apple Silicon + Intel): download `OMEGA-macOS.zip`, unzip, right-click `install-mac.command` → Open.
-            **Windows 10/11**: download `OMEGA-Windows.zip`, unzip, double-click `install-windows.bat` → Yes.
-            Then Ableton → Settings → Plug-Ins → *Use VST3 Plug-in System Folders* → Rescan. Manuals (EN / ES / EN+ES) are inside each zip.
+            **macOS** (Apple Silicon + Intel): download `OMEGA-macOS.pkg` and double-click it. It installs the VST3 and the AU.
+            **Windows 10/11**: download `OMEGA-Windows-Setup.exe` and double-click it (if Windows shows "protected your PC": *More info → Run anyway*).
+            Then rescan plug-ins in your DAW (Ableton: Settings → Plug-Ins → *Use VST3 Plug-in System Folders* → Rescan). Manuals: links in the README.
 
-            **macOS** (Apple Silicon + Intel): descarga `OMEGA-macOS.zip`, descomprime, clic derecho en `install-mac.command` → Abrir.
-            **Windows 10/11**: descarga `OMEGA-Windows.zip`, descomprime, doble clic en `install-windows.bat` → Sí.
-            Luego Ableton → Configuración → Plug-Ins → *Usar carpetas de sistema VST3* → Re-escanear. Los manuales (EN / ES / EN+ES) vienen dentro de cada zip.
+            **macOS** (Apple Silicon + Intel): descarga `OMEGA-macOS.pkg` y dale doble clic. Instala el VST3 y el AU.
+            **Windows 10/11**: descarga `OMEGA-Windows-Setup.exe` y dale doble clic (si Windows dice "protegió tu PC": *Más información → Ejecutar de todas formas*).
+            Luego vuelve a escanear plugins en tu DAW (Ableton: Configuración → Plug-Ins → *Usar carpetas de sistema VST3* → Re-escanear).
