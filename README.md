@@ -6,6 +6,7 @@ Mix-bus &amp; mastering processor · honest level-matched A/B · BS.1770 loudnes
 <i>15-day full trial · US$49 · VST3 · AU · Mac &amp; Windows · stereo → 7.1.4</i></p>
 
 <p align="center">
+<a href="https://drophlex.github.io/OMEGA/demo/"><img src="https://img.shields.io/badge/%E2%96%B6%20HEAR%20IT-IN%20YOUR%20BROWSER-ff4f12?style=for-the-badge" alt="Hear it in your browser"></a>
 <a href="https://github.com/drophlex/OMEGA/releases/latest"><img src="https://img.shields.io/badge/DOWNLOAD-15--DAY%20FULL%20TRIAL-ffd166?style=for-the-badge" alt="Download"></a>
 <a href="manual/Omega-Manual-EN.pdf"><img src="https://img.shields.io/badge/MANUAL-EN%20%C2%B7%20ES-b67cff?style=for-the-badge" alt="Manual"></a>
 </p>

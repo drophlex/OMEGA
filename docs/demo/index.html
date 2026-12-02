@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OMEGA — hear it in your browser · Polaris Sound Lab</title>
+<meta name="description" content="The OMEGA mastering engine running in your browser. Drop your mix, pick a universe, switch A/B level-matched. Then take the 15-day full trial.">
+<meta property="og:title" content="OMEGA — hear it in your browser">
+<meta property="og:description" content="Drop your mix. Pick a universe. Hear the difference, level-matched.">
+<meta property="og:image" content="https://drophlex.github.io/OMEGA/images/og-demo.png">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%23ff4f12'/%3E%3Ctext x='32' y='47' text-anchor='middle' font-family='Arial Black' font-size='44' fill='%230b0b0c'%3E%CE%A9%3C/text%3E%3C/svg%3E">
+<style>
+@font-face{font-family:A;src:url(../fonts/archivo-var.woff2) format('woff2');font-weight:100 900;font-stretch:62% 125%}
+@font-face{font-family:M;src:url(../fonts/SpaceMono-Regular.ttf)}
+@font-face{font-family:M;src:url(../fonts/SpaceMono-Bold.ttf);font-weight:700}
+@font-face{font-family:J;src:url(../fonts/NotoJP-Bold-sub.ttf)}
+:root{--ink:#0b0b0c;--ink2:#17171a;--ink3:#232327;--rule:#3b3a37;--paper:#ede9df;--grey:#8f8b82;--key:#ff4f12;--yel:#f2e205;--cyan:#00a9e0;--mag:#ff2e88;--grn:#21d07a;--u:#b67cff}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--ink);color:var(--paper);font-family:A,system-ui,sans-serif;font-stretch:87%}
+body{min-height:100vh;overflow-x:hidden}
+.mono{font-family:M,ui-monospace,monospace;letter-spacing:.02em}
+.jp{font-family:J,sans-serif}
+a{color:inherit}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+/* top band */
+.top{display:flex;align-items:stretch;border-bottom:2px solid var(--paper)}
+.logo{background:var(--key);color:var(--ink);padding:10px 22px 6px;display:flex;align-items:flex-end;gap:14px}
+.logo b{font-weight:900;font-stretch:62%;font-size:64px;line-height:.82;letter-spacing:-.02em}
+.logo .jp{font-size:15px;writing-mode:vertical-rl;line-height:1}
+.topmid{flex:1;display:flex;flex-direction:column;justify-content:space-between;padding:10px 18px;font-size:11px;color:var(--grey)}
+.topmid .row{display:flex;gap:18px;flex-wrap:wrap}
+.topmid .row span b{color:var(--paper);font-weight:700}
+.lang{display:flex;align-items:center;gap:0;padding:0 14px;border-left:1px solid var(--rule)}
+.lang button{padding:6px 10px;font-size:12px;color:var(--grey)}
+.lang button.on{background:var(--paper);color:var(--ink)}
+.barcode{width:120px;border-left:1px solid var(--rule);background:repeating-linear-gradient(90deg,var(--paper) 0 2px,transparent 2px 4px,var(--paper) 4px 5px,transparent 5px 9px,var(--paper) 9px 12px,transparent 12px 14px);opacity:.85}
+/* hero */
+.hero{display:grid;grid-template-columns:1fr auto;gap:24px;padding:26px 22px 18px;border-bottom:1px solid var(--rule);align-items:end}
+.hero h1{font-weight:900;font-stretch:62%;font-size:clamp(46px,8vw,112px);line-height:.86;text-transform:uppercase;letter-spacing:-.01em}
+.hero h1 em{font-style:normal;color:var(--key)}
+.hero p{max-width:520px;margin-top:12px;font-size:17px;line-height:1.35;color:#cfcbc1}
+.reg{width:54px;height:54px;border:2px solid var(--paper);border-radius:50%;position:relative}
+.reg:before,.reg:after{content:'';position:absolute;background:var(--paper)}
+.reg:before{left:50%;top:-10px;bottom:-10px;width:2px;margin-left:-1px}
+.reg:after{top:50%;left:-10px;right:-10px;height:2px;margin-top:-1px}
+/* main grid */
+.main{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr);border-bottom:1px solid var(--rule)}
+.stage{border-right:1px solid var(--rule);display:flex;flex-direction:column;min-width:0}
+.main>*{min-width:0}
+.viz{position:relative;aspect-ratio:16/10;background:var(--ink);overflow:hidden}
+.viz canvas{position:absolute;inset:0;width:100%;height:100%}
+.viz .big{position:absolute;left:18px;bottom:14px}
+.viz .big .n{font-weight:900;font-stretch:62%;font-size:clamp(48px,7vw,96px);line-height:.85;font-variant-numeric:tabular-nums}
+.viz .big .u{font-size:12px;color:var(--grey)}
+.viz .uname{position:absolute;right:18px;top:14px;text-align:right}
+.viz .uname b{display:block;font-weight:900;font-stretch:62%;font-size:34px;text-transform:uppercase;line-height:.9}
+.viz .uname span{font-size:11px;color:var(--grey)}
+.viz .hint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;background:rgba(11,11,12,.72);text-align:center;padding:20px}
+.viz .hint button{background:var(--key);color:var(--ink);font-weight:900;font-stretch:62%;font-size:34px;padding:14px 30px;text-transform:uppercase}
+.viz .hint small{font-size:11px;color:var(--grey)}
+.viz.drag:after{content:attr(data-drop);position:absolute;inset:10px;border:3px dashed var(--key);display:flex;align-items:center;justify-content:center;font-weight:900;font-size:32px;color:var(--key);background:rgba(11,11,12,.8)}
+.transport{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--rule)}
+.play{width:46px;height:46px;background:var(--paper);color:var(--ink);font-size:18px;flex:none}
+.track{flex:1;min-width:0}
+.track .t{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.prog{height:6px;background:var(--ink3);margin-top:7px;cursor:pointer;position:relative}
+.prog i{position:absolute;left:0;top:0;bottom:0;background:var(--paper);width:0}
+.tbtn{font-size:11px;padding:9px 11px;border:1px solid var(--rule);white-space:nowrap}
+.tbtn:hover{border-color:var(--paper)}
+/* A/B */
+.ab{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--rule)}
+.ab button{padding:18px 16px 14px;text-align:left;border-right:1px solid var(--rule);transition:background .15s}
+.ab button:last-child{border-right:0}
+.ab button b{display:block;font-weight:900;font-stretch:62%;font-size:40px;line-height:.9;text-transform:uppercase}
+.ab button span{font-size:11px;color:var(--grey)}
+.ab button.on{background:var(--paper);color:var(--ink)}
+.ab button.on span{color:#55524b}
+.ab button.on.om{background:var(--key)}
+.abopt{display:flex;gap:16px;align-items:center;padding:10px 16px;border-top:1px solid var(--rule);font-size:11px;color:var(--grey)}
+.abopt label{display:flex;align-items:center;gap:7px;cursor:pointer}
+.abopt input{accent-color:var(--key)}
+/* panel */
+.panel{background:var(--paper);color:var(--ink)}
+.sec{border-bottom:1px solid #cfcabd;padding:14px 18px 16px}
+.sh{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+.sh b{font-weight:900;font-stretch:62%;font-size:22px;text-transform:uppercase}
+.sh span{font-size:10px;color:#77736a}
+.unis{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.uni{text-align:left;padding:9px 9px 8px;border:1px solid #bdb8aa;background:#f6f3ec;position:relative;min-height:66px}
+.uni i{position:absolute;right:8px;top:9px;width:12px;height:12px;border-radius:50%}
+.uni b{display:block;font-weight:800;font-stretch:75%;font-size:16px;line-height:1;padding-right:16px}
+.uni span{display:block;font-size:10px;color:#6a665e;margin-top:4px;line-height:1.25}
+.uni.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.uni.on span{color:#b9b5ab}
+.knob{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center}
+.knob label{font-size:11px;width:84px}
+.knob output{font-size:13px;width:66px;text-align:right}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:22px;background:transparent;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;background:var(--ink)}
+input[type=range]::-moz-range-track{height:4px;background:var(--ink)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:22px;background:var(--key);border:2px solid var(--ink);margin-top:-9px}
+input[type=range]::-moz-range-thumb{width:12px;height:20px;background:var(--key);border:2px solid var(--ink);border-radius:0}
+.amount input[type=range]{height:34px}
+.amount input[type=range]::-webkit-slider-runnable-track{height:10px}
+.amount input[type=range]::-webkit-slider-thumb{height:34px;width:20px;margin-top:-12px}
+.amount .knob{grid-template-columns:1fr auto}
+.amount output{font-weight:900;font-stretch:62%;font-size:44px;font-family:A;width:auto}
+.stack{display:grid;gap:4px}
+.targets{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.targets button{font-size:11px;padding:6px 9px;border:1px solid #bdb8aa}
+.targets button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+details summary{cursor:pointer;list-style:none}
+.sec details summary b,.sec details summary b span{font-size:22px!important;font-weight:900;font-stretch:62%;text-transform:uppercase}
+summary.sh{margin-bottom:0}
+details summary::-webkit-details-marker{display:none}
+details[open] .chev{transform:rotate(90deg)}
+.chev{display:inline-block;transition:transform .15s}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px;margin-top:10px}
+.grid2 .knob label{width:62px}
+.grid2 .knob output{width:46px;font-size:11px}
+/* meters */
+.meters{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--rule)}
+.m{padding:12px 14px;border-right:1px solid var(--rule)}
+.m:last-child{border-right:0}
+.m small{display:block;font-size:10px;color:var(--grey)}
+.m b{display:block;font-weight:900;font-stretch:62%;font-size:36px;line-height:1;margin-top:4px}
+.m b.k{color:var(--key)}
+.grs{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;padding:12px 14px;border-bottom:1px solid var(--rule)}
+.gr small{display:flex;justify-content:space-between;font-size:10px;color:var(--grey)}
+.gr .bar{height:8px;background:var(--ink3);margin-top:5px;position:relative;overflow:hidden}
+.gr .bar i{position:absolute;right:0;top:0;bottom:0;background:var(--key);width:0}
+.gr .bar.pos i{left:0;right:auto;background:var(--cyan)}
+/* CTA */
+.cta{display:grid;grid-template-columns:1.2fr 1fr 1fr;border-bottom:2px solid var(--paper)}
+.cta>div,.cta>a{padding:22px 20px;border-right:1px solid var(--rule);text-decoration:none;display:block}
+.cta>a:last-child{border-right:0}
+.cta h2{font-weight:900;font-stretch:62%;font-size:clamp(32px,4.6vw,58px);line-height:.88;text-transform:uppercase}
+.cta p{font-size:13px;color:#cfcbc1;margin-top:10px;line-height:1.4}
+.cta a b{display:block;font-weight:900;font-stretch:62%;font-size:44px;line-height:.9}
+.cta a span{display:block;font-size:12px;margin-top:6px}
+.cta a.buy{background:var(--key);color:var(--ink)}
+.cta a.trial{background:var(--paper);color:var(--ink)}
+.cta a:hover{filter:brightness(1.06)}
+.facts{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--rule)}
+.facts div{padding:16px 18px;border-right:1px solid var(--rule);font-size:13px;line-height:1.4;color:#cfcbc1}
+.facts div:last-child{border-right:0}
+.facts b{display:block;color:var(--paper);font-weight:800;font-stretch:75%;font-size:17px;margin-bottom:4px}
+footer{display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:16px 22px 28px;font-size:11px;color:var(--grey)}
+footer a{color:var(--paper)}
+.note{font-size:10px;color:var(--grey);padding:8px 16px;border-top:1px solid var(--rule)}
+@media (max-width:900px){
+  .main{grid-template-columns:1fr}
+  .stage{border-right:0}
+  .meters{grid-template-columns:repeat(2,1fr)}
+  .meters .m:nth-child(2){border-right:0}
+  .meters .m:nth-child(-n+2){border-bottom:1px solid var(--rule)}
+  .grs{grid-template-columns:repeat(3,1fr)}
+  .cta,.facts{grid-template-columns:1fr}
+  .cta>div,.cta>a,.facts div{border-right:0;border-bottom:1px solid var(--rule)}
+  .logo b{font-size:44px}
+  .barcode,.topmid .row:last-child{display:none}
+  .hero{grid-template-columns:1fr}
+  .reg{display:none}
+}
+</style>
+</head>
+<body>
+<div class="top">
+  <div class="logo"><b>Ω OMEGA</b><span class="jp">オメガ</span></div>
+  <div class="topmid mono">
+    <div class="row"><span><b>WEB DEMO</b></span><span data-i="t1">MASTERING · MIX BUS</span><span>POLARIS SOUND LAB / MÉRIDA</span></div>
+    <div class="row"><span>REF. Ω-001</span><span data-i="t2">THE PLUG-IN'S OWN ENGINE, IN YOUR BROWSER</span><span>VST3 · AU · MAC · WIN</span></div>
+  </div>
+  <div class="lang mono"><button id="en" class="on">EN</button><button id="es">ES</button></div>
+  <div class="barcode"></div>
+</div>
+
+<section class="hero">
+  <div>
+    <h1 data-i="h1">Hear it. <em>Then</em> decide.</h1>
+    <p data-i="lead">Drop your own mix, or play ours. Pick a universe, push the Ω, and switch A/B: the original comes back level-matched, so you hear what OMEGA does, not just louder.</p>
+  </div>
+  <div class="reg" aria-hidden="true"></div>
+</section>
+
+<div class="main">
+  <div class="stage">
+    <div class="viz" id="viz" data-drop="DROP YOUR MIX">
+      <canvas id="cv"></canvas>
+      <div class="uname"><b id="uName">Nebula</b><span class="mono" id="uTag">Warm glue, smooth top</span></div>
+      <div class="big"><div class="n" id="bigL">—</div><div class="u mono" data-i="lufsS">LUFS SHORT-TERM · OUTPUT</div></div>
+      <div class="hint" id="hint"><button id="start" data-i="start">▶ Play the demo</button><small class="mono" data-i="startS">or drop your own mix anywhere on this page (WAV, MP3, FLAC, AIFF)</small></div>
+    </div>
+    <div class="transport">
+      <button class="play mono" id="play" aria-label="Play / pause">▶</button>
+      <div class="track"><div class="t mono" id="tName">DEMO — "Signal Print" (unmastered, 122 BPM)</div><div class="prog" id="prog"><i id="progI"></i></div></div>
+      <button class="tbtn mono" id="pick" data-i="pick">+ YOUR MIX</button>
+      <button class="tbtn mono" id="demo" data-i="demoBtn">DEMO</button>
+      <input type="file" id="file" accept="audio/*" hidden>
+    </div>
+    <div class="ab">
+      <button id="abOn" class="on om"><b>Ω OMEGA</b><span class="mono" data-i="abOnS">ON · press B to switch</span></button>
+      <button id="abOff"><b data-i="orig">Original</b><span class="mono" data-i="abOffS">your mix, untouched</span></button>
+    </div>
+    <div class="abopt mono">
+      <label><input type="checkbox" id="lm" checked> <span data-i="lm">Level-matched compare (fair A/B)</span></label>
+      <span data-i="keys">SPACE play · B A/B · 1–6 universe</span>
+    </div>
+    <div class="meters mono">
+      <div class="m"><small data-i="mIn">IN · SHORT-TERM</small><b id="mIn">—</b></div>
+      <div class="m"><small data-i="mOut">OUT · SHORT-TERM</small><b id="mOut" class="k">—</b></div>
+      <div class="m"><small data-i="mInt">OUT · INTEGRATED</small><b id="mInt">—</b></div>
+      <div class="m"><small data-i="mGain">LOUDER BY</small><b id="mGain">—</b></div>
+    </div>
+    <div class="grs mono">
+      <div class="gr"><small><span>LOW</span><span id="g0">0.0</span></small><div class="bar"><i id="b0"></i></div></div>
+      <div class="gr"><small><span>MID</span><span id="g1">0.0</span></small><div class="bar"><i id="b1"></i></div></div>
+      <div class="gr"><small><span>HIGH</span><span id="g2">0.0</span></small><div class="bar"><i id="b2"></i></div></div>
+      <div class="gr"><small><span data-i="lim">LIMIT</span><span id="g3">0.0</span></small><div class="bar"><i id="b3"></i></div></div>
+      <div class="gr"><small><span data-i="wid">WIDTH</span><span id="g4">100%</span></small><div class="bar pos"><i id="b4"></i></div></div>
+    </div>
+    <div class="note mono" data-i="note">Browser edition of the OMEGA engine (stereo, 4× oversampling). The plug-in adds 8× quality, surround up to 7.1.4, reference match, true-peak metering and the assistants.</div>
+  </div>
+
+  <div class="panel">
+    <div class="sec">
+      <div class="sh"><b data-i="s1">01 · Universe</b><span class="mono" data-i="s1s">CHARACTER</span></div>
+      <div class="unis" id="unis"></div>
+    </div>
+    <div class="sec amount">
+      <div class="sh"><b data-i="s2">02 · Ω Amount</b><span class="mono" data-i="s2s">HOW MUCH OF THE UNIVERSE</span></div>
+      <div class="knob"><input type="range" id="amount" min="0" max="1" step="0.01" value="0.6" aria-label="Omega amount"><output id="amountV" class="mono">60%</output></div>
+    </div>
+    <div class="sec">
+      <div class="sh"><b data-i="s3">03 · Loudness</b><span class="mono" data-i="s3s">TARGET · DRIVE · CEILING</span></div>
+      <div class="targets mono" id="targets">
+        <button data-t="-14">STREAMING −14</button><button data-t="-10">LOUD −10</button><button data-t="-7">CLUB −7</button><button data-t="off" class="on">MANUAL</button>
+      </div>
+      <div class="stack mono">
+        <div class="knob"><label data-i="drive">Loudness</label><input type="range" id="drive" min="0" max="18" step="0.1" value="4"><output id="driveV">+4.0 dB</output></div>
+        <div class="knob"><label data-i="ceil">Ceiling</label><input type="range" id="ceiling" min="-3" max="0" step="0.1" value="-1"><output id="ceilingV">−1.0 dB</output></div>
+      </div>
+    </div>
+    <div class="sec">
+      <details>
+        <summary class="sh"><b><span class="chev">›</span> <span data-i="s4">04 · Detail</span></b><span class="mono" data-i="s4s">TONE · DYNAMICS · STEREO</span></summary>
+        <div class="grid2 mono" id="detail"></div>
+      </details>
+    </div>
+    <div class="sec mono" style="font-size:11px;line-height:1.5;color:#55524b;border-bottom:0">
+      <span data-i="how">How to listen: use headphones or good monitors, set your volume on the ORIGINAL, then switch to OMEGA. With level-match on, any difference you hear is tone, glue and punch, not volume.</span>
+    </div>
+  </div>
+</div>
+
+<section class="cta">
+  <div><h2 data-i="ctaH">Liked it? It's yours for 15 days.</h2><p data-i="ctaP">The full plug-in, nothing locked: every universe, 8× quality, surround, reference match. Then one payment, yours forever, on up to 2 computers.</p></div>
+  <a class="trial" href="https://github.com/drophlex/OMEGA/releases/latest"><b data-i="trial">Free trial</b><span class="mono" data-i="trialS">15 DAYS · MAC & WINDOWS · VST3 · AU →</span></a>
+  <a class="buy" id="buy" href="https://www.paypal.com/cgi-bin/webscr?cmd=_xclick&amp;business=drophlex%40gmail.com&amp;item_name=OMEGA%20licence%20(send%20your%20e-mail)&amp;amount=49.00&amp;currency_code=USD&amp;no_shipping=1"><b>US$49</b><span class="mono" data-i="buyS">BUY OMEGA · OR US$69 WITH CONSTELLATION →</span></a>
+</section>
+<section class="facts">
+  <div><b data-i="f1">Six universes</b><span data-i="f1s">Warm glue, punch, modern shine, loud and dense, dark vintage, or transparent.</span></div>
+  <div><b data-i="f2">One Ω</b><span data-i="f2s">One knob moves EQ, three-band glue, punch, harmonics, width and clip together.</span></div>
+  <div><b data-i="f3">Honest A/B</b><span data-i="f3s">Level-matched compare and delta in the plug-in, so louder never fools you.</span></div>
+  <div><b data-i="f4">Stereo to 7.1.4</b><span data-i="f4s">Masters for streaming, clubs and Atmos-style beds, with true-peak safe limiting.</span></div>
+</section>
+<footer class="mono">
+  <span>OMEGA · <a href="https://drophlex.github.io/OMEGA/" data-i="page">product page</a> · <a href="https://github.com/drophlex/OMEGA/raw/main/manual/Omega-Manual-EN.pdf" data-i="manual">manual</a> · <a href="mailto:hola@polarissoundlab.com">hola@polarissoundlab.com</a></span>
+  <span>DARK FUNK DURCAL DESIGN · DESARROLLADO EN POLARIS SOUND LAB · MÉRIDA, YUCATÁN, MÉXICO · <a href="https://www.paypal.com/donate/?business=drophlex%40gmail.com&amp;currency_code=MXN">♥ <span data-i="don">Donate</span></a></span>
+</footer>
+
+<script id="omsrc" type="text/plain">// OMEGA — mix-bus / mastering engine, browser edition. Polaris Sound Lab.
+// A line-for-line port of Source/Engine.h (the plug-in's engine): the same filters, constants, stages and order.
+// Stereo only (the plug-in also does surround). The oversampler is a half-band FIR (the plug-in uses JUCE's
+// polyphase IIR half-band): the same job, a slightly different filter shape.
+'use strict';
+const OM = (() => {
+const kPi = Math.PI;
+const dbToGain = db => Math.pow(10, db * 0.05);
+const gainToDb = g => 20 * Math.log10(Math.max(g, 1e-9));
+const sat01 = x => x < 0 ? 0 : (x > 1 ? 1 : x);
+const clamp = (lo, hi, v) => v < lo ? lo : (v > hi ? hi : v);
+
+class Biquad {
+  constructor() { this.b0 = 1; this.b1 = 0; this.b2 = 0; this.a1 = 0; this.a2 = 0; this.z1 = 0; this.z2 = 0; }
+  process(x) { const y = this.b0 * x + this.z1; this.z1 = this.b1 * x - this.a1 * y + this.z2; this.z2 = this.b2 * x - this.a2 * y; return y; }
+  clear() { this.z1 = this.z2 = 0; }
+  set(nb0, nb1, nb2, na0, na1, na2) { const i = 1 / na0; this.b0 = nb0 * i; this.b1 = nb1 * i; this.b2 = nb2 * i; this.a1 = na1 * i; this.a2 = na2 * i; }
+  static fc(sr, f) { return clamp(10, sr * 0.45, f); }
+  lowpass(sr, f, q = 0.7071) { f = Biquad.fc(sr, f); const w = 2 * kPi * f / sr, c = Math.cos(w), al = Math.sin(w) / (2 * q); this.set((1 - c) / 2, 1 - c, (1 - c) / 2, 1 + al, -2 * c, 1 - al); }
+  highpass(sr, f, q = 0.7071) { f = Biquad.fc(sr, f); const w = 2 * kPi * f / sr, c = Math.cos(w), al = Math.sin(w) / (2 * q); this.set((1 + c) / 2, -(1 + c), (1 + c) / 2, 1 + al, -2 * c, 1 - al); }
+  bandpass(sr, f, q) { f = Biquad.fc(sr, f); const w = 2 * kPi * f / sr, c = Math.cos(w), al = Math.sin(w) / (2 * q); this.set(al, 0, -al, 1 + al, -2 * c, 1 - al); }
+  peak(sr, f, q, db) {
+    f = Biquad.fc(sr, f); const A = Math.pow(10, db / 40), w = 2 * kPi * f / sr, c = Math.cos(w), al = Math.sin(w) / (2 * q);
+    this.set(1 + al * A, -2 * c, 1 - al * A, 1 + al / A, -2 * c, 1 - al / A);
+  }
+  lowShelf(sr, f, db, S = 0.8) {
+    f = Biquad.fc(sr, f); const A = Math.pow(10, db / 40), w = 2 * kPi * f / sr, c = Math.cos(w), s = Math.sin(w);
+    const al = s / 2 * Math.sqrt((A + 1 / A) * (1 / S - 1) + 2), sa = 2 * Math.sqrt(A) * al;
+    this.set(A * ((A + 1) - (A - 1) * c + sa), 2 * A * ((A - 1) - (A + 1) * c), A * ((A + 1) - (A - 1) * c - sa), (A + 1) + (A - 1) * c + sa, -2 * ((A - 1) + (A + 1) * c), (A + 1) + (A - 1) * c - sa);
+  }
+  highShelf(sr, f, db, S = 0.8) {
+    f = Biquad.fc(sr, f); const A = Math.pow(10, db / 40), w = 2 * kPi * f / sr, c = Math.cos(w), s = Math.sin(w);
+    const al = s / 2 * Math.sqrt((A + 1 / A) * (1 / S - 1) + 2), sa = 2 * Math.sqrt(A) * al;
+    this.set(A * ((A + 1) + (A - 1) * c + sa), -2 * A * ((A - 1) + (A + 1) * c), A * ((A + 1) + (A - 1) * c - sa), (A + 1) - (A - 1) * c + sa, 2 * ((A - 1) - (A + 1) * c), (A + 1) - (A - 1) * c - sa);
+  }
+}
+
+// Linkwitz–Riley 4th order (two cascaded Butterworth): LP + HP sum flat in magnitude
+class LR4 {
+  constructor() { this.lp1 = new Biquad(); this.lp2 = new Biquad(); this.hp1 = new Biquad(); this.hp2 = new Biquad(); this.lo = 0; this.hi = 0; }
+  set(sr, f) { this.lp1.lowpass(sr, f); this.lp2.lowpass(sr, f); this.hp1.highpass(sr, f); this.hp2.highpass(sr, f); }
+  clear() { this.lp1.clear(); this.lp2.clear(); this.hp1.clear(); this.hp2.clear(); }
+  split(x) { this.lo = this.lp2.process(this.lp1.process(x)); this.hi = this.hp2.process(this.hp1.process(x)); }
+}
+
+// Universes (character presets): low, mid, high, air, glue, attackMs, releaseMs, punch, harmonics, width, clip, tame
+const U = (en, es, tagEn, tagEs, low, mid, high, air, glue, attackMs, releaseMs, punch, harmonics, width, clip, tame, colour) =>
+  ({ en, es, tagEn, tagEs, low, mid, high, air, glue, attackMs, releaseMs, punch, harmonics, width, clip, tame, colour });
+const kUniverses = [
+  U('Nebula', 'Nebulosa', 'Warm glue, smooth top', 'Pegamento cálido, agudos suaves', 1.6, 0.0, 0.8, 1.2, 0.55, 18, 160, 0.15, 0.45, 0.20, 0.20, 0.45, '#b67cff'),
+  U('Pulsar', 'Púlsar', 'Punch and groove', 'Golpe y groove', 2.2, -0.6, 1.4, 1.0, 0.60, 32, 110, 0.60, 0.35, 0.15, 0.45, 0.35, '#58e1ff'),
+  U('Quasar', 'Cuásar', 'Bright, wide, modern', 'Brillante, ancho, moderno', 2.6, -1.0, 2.2, 2.6, 0.70, 22, 120, 0.35, 0.50, 0.40, 0.45, 0.30, '#ffd166'),
+  U('Supernova', 'Supernova', 'Loud and dense', 'Fuerte y denso', 2.2, -0.4, 1.8, 1.8, 0.85, 15, 90, 0.40, 0.60, 0.25, 0.75, 0.40, '#ff5a4e'),
+  U('Event Horizon', 'Horizonte', 'Dark, vintage, heavy', 'Oscuro, vintage, pesado', 2.4, 0.4, -1.4, -0.6, 0.65, 25, 180, 0.25, 0.70, 0.10, 0.35, 0.70, '#ff4fd8'),
+  U('Pure Light', 'Luz pura', 'Transparent mastering', 'Mastering transparente', 0.0, 0.0, 0.0, 0.3, 0.30, 30, 200, 0.0, 0.05, 0.0, 0.10, 0.25, '#e8ecff'),
+];
+
+const defaultSettings = () => ({ universe: 0, amount: 0.5, inputDb: 0, outputDb: 0, low: 0, mid: 0, high: 0, air: 0,
+  tame: 0, punch: 0, glue: 0, harmonics: 0, width: 0, clip: 0, bassMonoHz: 0, ceilingDb: -1.0, driveDb: 0 });
+
+// ITU-R BS.1770 / EBU R128 loudness
+class LoudnessMeter {
+  prepare(sr, numCh) {
+    this.sr = sr; this.numCh = numCh;
+    this.pre = []; this.rlb = [];
+    let f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
+    let K = Math.tan(kPi * f0 / sr), Vh = Math.pow(10, G / 20), Vb = Math.pow(Vh, 0.4996667741545416);
+    let a0 = 1 + K / Q + K * K;
+    const pb0 = (Vh + Vb * K / Q + K * K) / a0, pb1 = 2 * (K * K - Vh) / a0, pb2 = (Vh - Vb * K / Q + K * K) / a0;
+    const pa1 = 2 * (K * K - 1) / a0, pa2 = (1 - K / Q + K * K) / a0;
+    f0 = 38.13547087602444; Q = 0.5003270373238773; K = Math.tan(kPi * f0 / sr);
+    a0 = 1 + K / Q + K * K;
+    const ra1 = 2 * (K * K - 1) / a0, ra2 = (1 - K / Q + K * K) / a0;
+    for (let c = 0; c < numCh; c++) {
+      const p = new Biquad(), r = new Biquad();
+      p.set(pb0, pb1, pb2, 1, pa1, pa2); r.set(1, -2, 1, 1, ra1, ra2);
+      this.pre.push(p); this.rlb.push(r);
+    }
+    this.blockLen = Math.floor(sr * 0.1); this.blocks = new Float64Array(30); this.acc = 0; this.accN = 0;
+    this.hist = []; this.momentary = -100; this.shortTerm = -100;
+  }
+  static toLufs(ms) { return ms <= 1e-12 ? -100 : -0.691 + 10 * Math.log10(ms); }
+  process(ch, n) {
+    for (let i = 0; i < n; i++) {
+      let s = 0;
+      for (let c = 0; c < this.numCh; c++) { const y = this.rlb[c].process(this.pre[c].process(ch[c][i])); s += y * y; }
+      this.acc += s; this.accN++;
+      if (this.accN >= this.blockLen) {
+        const ms = this.acc / this.accN; this.acc = 0; this.accN = 0;
+        this.blocks.copyWithin(0, 1); this.blocks[29] = ms;
+        let m4 = 0; for (let k = 26; k < 30; k++) m4 += this.blocks[k];
+        let m30 = 0; for (let k = 0; k < 30; k++) m30 += this.blocks[k];
+        this.momentary = LoudnessMeter.toLufs(m4 / 4); this.shortTerm = LoudnessMeter.toLufs(m30 / 30);
+        this.hist.push(m4 / 4); if (this.hist.length > 36000) this.hist.shift();
+      }
+    }
+  }
+  integrated() {
+    const L = LoudnessMeter.toLufs; let s = 0, n = 0;
+    for (const v of this.hist) if (L(v) > -70) { s += v; n++; }
+    if (!n) return -100;
+    const rel = L(s / n) - 10; s = 0; n = 0;
+    for (const v of this.hist) if (L(v) > -70 && L(v) > rel) { s += v; n++; }
+    return n ? L(s / n) : -100;
+  }
+  resetIntegrated() { this.hist = []; }
+}
+
+// 2^L oversampling with half-band FIR stages (linear phase)
+class Oversampler {
+  constructor(numCh, log2, maxBlock) {
+    this.numCh = numCh; this.L = log2;
+    const N = 47, c = (N - 1) / 2, h = new Float64Array(N);
+    const i0 = x => { let s = 1, t = 1; for (let k = 1; k < 30; k++) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; } return s; };
+    const beta = 8.0;
+    for (let t = 0; t < N; t++) {
+      const k = t - c, sinc = k === 0 ? 0.5 : Math.sin(kPi * k / 2) / (kPi * k);
+      const r = k / c; h[t] = sinc * i0(beta * Math.sqrt(Math.max(0, 1 - r * r))) / i0(beta);
+    }
+    let sum = 0; for (let t = 0; t < N; t++) sum += h[t]; for (let t = 0; t < N; t++) h[t] /= sum;
+    this.h = h; this.N = N;
+    this.upHist = []; this.dnHist = []; this.bufs = [];
+    for (let s = 0; s < log2; s++) {
+      this.upHist.push(Array.from({ length: numCh }, () => new Float64Array(N)));
+      this.dnHist.push(Array.from({ length: numCh }, () => new Float64Array(2 * N)));
+      this.bufs.push(Array.from({ length: numCh }, () => new Float32Array(maxBlock << (s + 1))));
+    }
+    this.hp = new Int32Array(log2 * numCh); this.dp = new Int32Array(log2 * numCh);
+    let lat = 0; for (let s = 1; s <= log2; s++) lat += 2 * c / (1 << s);
+    this.latency = lat;
+  }
+  // in: arrays at the base rate (length n) → returns arrays at 2^L·n
+  up(chans, n) {
+    let src = chans, len = n;
+    const h = this.h, N = this.N;
+    for (let s = 0; s < this.L; s++) {
+      const out = this.bufs[s];
+      for (let c = 0; c < this.numCh; c++) {
+        const hist = this.upHist[s][c], o = out[c], x = src[c];
+        let p = this.hp[s * this.numCh + c];
+        for (let m = 0; m < len; m++) {
+          hist[p] = x[m];
+          for (let ph = 0; ph < 2; ph++) {
+            let acc = 0;
+            for (let t = ph, q = p - (t - ph) / 2; t < N; t += 2, q--) acc += h[t] * hist[(q + N) % N];
+            o[2 * m + ph] = 2 * acc;
+          }
+          p = (p + 1) % N;
+        }
+        this.hp[s * this.numCh + c] = p;
+      }
+      src = out; len *= 2;
+    }
+    this.hi = src; this.hiLen = len;
+    return src;
+  }
+  // back down to the base rate, into chans
+  down(chans, n) {
+    const h = this.h, N = this.N;
+    let src = this.hi, len = this.hiLen;
+    for (let s = this.L - 1; s >= 0; s--) {
+      const dst = s === 0 ? chans : this.bufs[s - 1], half = len / 2;
+      for (let c = 0; c < this.numCh; c++) {
+        const hist = this.dnHist[s][c], x = src[c], o = dst[c];
+        let p = this.dp[s * this.numCh + c];
+        for (let m = 0; m < half; m++) {
+          hist[p] = x[2 * m]; p = (p + 1) % (2 * N);
+          hist[p] = x[2 * m + 1];
+          let acc = 0;
+          for (let t = 0, q = p; t < N; t++, q--) acc += h[t] * hist[(q + 2 * N) % (2 * N)];
+          o[m] = acc;
+          p = (p + 1) % (2 * N);
+        }
+        this.dp[s * this.numCh + c] = p;
+      }
+      src = dst; len = half;
+    }
+  }
+}
+
+class Engine {
+  prepare(sampleRate, maxBlock, osLog2 = 2) {
+    const nc = 2;
+    this.sr = sampleRate; this.numCh = nc; this.osLog2 = osLog2;
+    this.grBand = [0, 0, 0]; this.grLimit = 0; this.clipAct = 0; this.satAct = 0; this.tameAct = 0; this.punchAct = 0; this.widthNow = 1; this.corr = 1;
+    this.os = new Oversampler(nc, osLog2, maxBlock);
+    this.osRate = this.sr * (1 << osLog2);
+    this.laLen = Math.max(4, Math.round(0.0015 * this.osRate));
+    this.laDelay = Array.from({ length: nc }, () => new Float64Array(this.laLen + 2)); this.laPos = 0;
+    this.minQ = Array.from({ length: this.laLen * 4 + 8 }, () => [0, 1]); this.qHead = this.qTail = 0; this.idx = 0;
+    this.boxBuf = new Float64Array(this.laLen).fill(1); this.boxSum = this.laLen; this.boxPos = 0;
+    this.limEnv = 1;
+    const mk = () => Array.from({ length: nc }, () => new Biquad());
+    this.eqLow = mk(); this.eqMid = mk(); this.eqHigh = mk(); this.eqAir = mk(); this.tameEq = mk(); this.dcBlock = mk();
+    this.xo1 = Array.from({ length: nc }, () => new LR4()); this.xo2 = Array.from({ length: nc }, () => new LR4()); this.ap = Array.from({ length: nc }, () => new LR4());
+    for (let c = 0; c < nc; c++) { this.xo1[c].set(this.sr, 150); this.xo2[c].set(this.sr, 3000); this.ap[c].set(this.sr, 3000); this.dcBlock[c].highpass(this.osRate, 8, 0.7071); }
+    this.bandEnv = [0, 0, 0]; this.bandGr = [0, 0, 0];
+    this.tameDet = new Biquad(); this.tameDet.bandpass(this.sr, 4200, 0.9); this.broadDet = this.tameEnv = 0; this.tameGrDb = 0; this.tameApplied = 0;
+    this.sideHp = new Biquad(); this.sideHp.highpass(this.sr, 120);
+    this.punchFast = this.punchSlow = 0;
+    this.dryDelay = Array.from({ length: nc }, () => new Float32Array(16384)); this.dryPos = 0;
+    this.widthSm = 1; this.corrN = 0; this.corrD1 = this.corrD2 = 1e-9;
+    this.last = { low: NaN, mid: NaN, high: NaN, air: NaN }; this.lastMono = -1; this.force = true; this.monoBassOn = false;
+    this.latency = Math.round(this.os.latency + this.laLen / (1 << osLog2));
+  }
+
+  updateCoeffs(s) {
+    const Un = kUniverses[clamp(0, kUniverses.length - 1, s.universe)], a = s.amount;
+    const low = Un.low * a + s.low, mid = Un.mid * a + s.mid, high = Un.high * a + s.high, air = Un.air * a + s.air;
+    const L = this.last;
+    if (this.force || Math.abs(low - L.low) > 0.01 || Math.abs(mid - L.mid) > 0.01 || Math.abs(high - L.high) > 0.01 || Math.abs(air - L.air) > 0.01 || isNaN(L.low))
+      for (let c = 0; c < this.numCh; c++) { this.eqLow[c].lowShelf(this.sr, 90, low); this.eqMid[c].peak(this.sr, 1100, 0.6, mid); this.eqHigh[c].highShelf(this.sr, 5500, high); this.eqAir[c].highShelf(this.sr, 14000, air, 1.0); }
+    L.low = low; L.mid = mid; L.high = high; L.air = air;
+    const monoBass = s.bassMonoHz >= 20;
+    if (this.force || Math.abs(s.bassMonoHz - this.lastMono) > 0.5) { this.sideHp.highpass(this.sr, monoBass ? s.bassMonoHz : 120); this.lastMono = s.bassMonoHz; }
+    this.monoBassOn = monoBass;
+    this.force = false;
+  }
+
+  // ch: [L, R] Float32Array(n), processed in place
+  process(ch, n, s) {
+    if (!n) return;
+    const nc = this.numCh, sr = this.sr;
+    this.updateCoeffs(s);
+    const Un = kUniverses[clamp(0, kUniverses.length - 1, s.universe)], a = s.amount;
+
+    for (let c = 0; c < nc; c++) { const d = this.dryDelay[c], x = ch[c]; for (let i = 0; i < n; i++) d[(this.dryPos + i) & 16383] = x[i]; }
+
+    // 1. input gain + tone EQ
+    const inG = dbToGain(s.inputDb);
+    for (let c = 0; c < nc; c++) {
+      const x = ch[c], e1 = this.eqLow[c], e2 = this.eqMid[c], e3 = this.eqHigh[c], e4 = this.eqAir[c];
+      for (let i = 0; i < n; i++) x[i] = e4.process(e3.process(e2.process(e1.process(x[i] * inG))));
+    }
+
+    // 2. tame (dynamic de-harsh), punch (transient shaper), 3-band glue
+    const tameAmt = sat01(Un.tame * (0.4 + 0.6 * a) + s.tame * 0.5);
+    const punchAmt = clamp(0, 1, Un.punch * a + s.punch * 0.5);
+    const glueAmt = clamp(0, 1, Un.glue * (0.3 + 0.7 * a) + s.glue * 0.4);
+    const atkC = Math.exp(-1 / (Un.attackMs * 0.001 * sr)), relC = Math.exp(-1 / (Un.releaseMs * 0.001 * sr));
+    const detC = Math.exp(-1 / (0.008 * sr));
+    const pfA = Math.exp(-1 / (0.0008 * sr)), pfR = Math.exp(-1 / (0.05 * sr));
+    const psA = Math.exp(-1 / (0.02 * sr)), psR = Math.exp(-1 / (0.2 * sr));
+    const tA = Math.exp(-1 / (0.004 * sr)), tR = Math.exp(-1 / (0.08 * sr));
+    const thrBase = [-18, -21, -25], ratioMax = [3.0, 2.6, 2.8];
+    const bandGrMin = [0, 0, 0]; let tameMax = 0, punchMax = 0;
+    const lo = [0, 0], mi = [0, 0], hi = [0, 0], bpk = [0, 0, 0], bg = [0, 0, 0];
+    for (let i = 0; i < n; i++) {
+      let peak = 0;
+      for (let c = 0; c < nc; c++) peak = Math.max(peak, Math.abs(ch[c][i]));
+      const pIn = peak;
+      this.punchFast = pIn > this.punchFast ? pfA * this.punchFast + (1 - pfA) * pIn : pfR * this.punchFast + (1 - pfR) * pIn;
+      this.punchSlow = pIn > this.punchSlow ? psA * this.punchSlow + (1 - psA) * pIn : psR * this.punchSlow + (1 - psR) * pIn;
+      let pg = 1;
+      if (punchAmt > 0.001 && this.punchSlow > 1e-5) {
+        pg = clamp(0.7, 1.8, Math.pow(this.punchFast / this.punchSlow, 0.7 * punchAmt));
+        punchMax = Math.max(punchMax, gainToDb(pg));
+      }
+      let mono = 0; for (let c = 0; c < nc; c++) mono += ch[c][i]; mono /= nc;
+      const th = this.tameDet.process(mono);
+      this.tameEnv = th * th > this.tameEnv ? tA * this.tameEnv + (1 - tA) * th * th : tR * this.tameEnv + (1 - tR) * th * th;
+      this.broadDet = mono * mono > this.broadDet ? tA * this.broadDet + (1 - tA) * mono * mono : tR * this.broadDet + (1 - tR) * mono * mono;
+      const tameIn = 10 * Math.log10((this.tameEnv + 1e-12) / (this.broadDet + 1e-12));
+      const over = tameIn + 9;
+      const tgt = over > 0 ? -Math.min(6, over * 0.8) * tameAmt : 0;
+      this.tameGrDb += 0.002 * (tgt - this.tameGrDb);
+      tameMax = Math.min(tameMax, this.tameGrDb);
+      if (Math.abs(this.tameGrDb - this.tameApplied) > 0.1) { this.tameApplied = this.tameGrDb; for (let c = 0; c < nc; c++) this.tameEq[c].peak(sr, 4200, 0.8, this.tameApplied); }
+
+      bpk[0] = bpk[1] = bpk[2] = 0;
+      for (let c = 0; c < nc; c++) {
+        let v = this.tameEq[c].process(ch[c][i] * pg);
+        const x1 = this.xo1[c]; x1.split(v); let l = x1.lo; const rest = x1.hi;
+        const x2 = this.xo2[c]; x2.split(rest); const m = x2.lo, h = x2.hi;
+        const ap = this.ap[c]; ap.split(l); l = ap.lo + ap.hi;
+        lo[c] = l; mi[c] = m; hi[c] = h;
+        bpk[0] = Math.max(bpk[0], Math.abs(l)); bpk[1] = Math.max(bpk[1], Math.abs(m)); bpk[2] = Math.max(bpk[2], Math.abs(h));
+      }
+      for (let b = 0; b < 3; b++) {
+        this.bandEnv[b] = detC * this.bandEnv[b] + (1 - detC) * bpk[b] * bpk[b];
+        const lvl = 10 * Math.log10(this.bandEnv[b] + 1e-12);
+        const thr = thrBase[b] + (1 - glueAmt) * 14;
+        const ratio = 1 + (ratioMax[b] - 1) * glueAmt;
+        const knee = 8, ov = lvl - thr;
+        let gr = 0;
+        if (ov > knee * 0.5) gr = -ov * (1 - 1 / ratio);
+        else if (ov > -knee * 0.5) gr = -(1 - 1 / ratio) * (ov + knee * 0.5) * (ov + knee * 0.5) / (2 * knee);
+        const rc = gr < this.bandGr[b] ? atkC : (relC * (1 - 0.4 * sat01(-this.bandGr[b] / 12)));
+        this.bandGr[b] = rc * this.bandGr[b] + (1 - rc) * gr;
+        bandGrMin[b] = Math.min(bandGrMin[b], this.bandGr[b]);
+        const makeup = (1 - 1 / ratio) * Math.max(0, -thr - 12) * 0.18 * glueAmt;
+        bg[b] = dbToGain(this.bandGr[b] + makeup);
+      }
+      for (let c = 0; c < nc; c++) ch[c][i] = lo[c] * bg[0] + mi[c] * bg[1] + hi[c] * bg[2];
+    }
+    this.grBand = bandGrMin; this.tameAct = tameMax; this.punchAct = punchMax;
+
+    // 3. stereo: width on the sides above ~120 Hz, mono bass, correlation guard
+    const wAmt = clamp(-1, 1, Un.width * a + s.width * 0.6);
+    let widthTarget = 1 + 0.4 * wAmt;
+    {
+      const L = ch[0], R = ch[1];
+      for (let i = 0; i < n; i++) {
+        const l = L[i], r = R[i];
+        this.corrN = l * r + 0.9997 * (this.corrN - l * r);
+        this.corrD1 = l * l + 0.9997 * (this.corrD1 - l * l);
+        this.corrD2 = r * r + 0.9997 * (this.corrD2 - r * r);
+      }
+      const cc = this.corrN / Math.sqrt(this.corrD1 * this.corrD2 + 1e-12);
+      this.corr = cc;
+      if (cc < 0.35) widthTarget = Math.min(widthTarget, 1 + 0.4 * wAmt * sat01((cc - 0.15) / 0.2));
+      for (let i = 0; i < n; i++) {
+        this.widthSm += 0.0005 * (widthTarget - this.widthSm);
+        const mid = 0.5 * (L[i] + R[i]); let side = 0.5 * (L[i] - R[i]);
+        const sideHi = this.sideHp.process(side), sideLo = side - sideHi;
+        side = (this.monoBassOn ? 0 : sideLo) + sideHi * this.widthSm;
+        L[i] = mid + side; R[i] = mid - side;
+      }
+      this.widthNow = this.widthSm;
+    }
+
+    // 4. oversampled harmonics + clipper + lookahead limiter
+    const harm = clamp(0, 1, Un.harmonics * a + s.harmonics * 0.5);
+    const clipAmt = clamp(0, 1, Un.clip * a + s.clip * 0.5);
+    const drive = dbToGain(s.driveDb);
+    const ceiling = dbToGain(s.ceilingDb - 0.25);
+    const clipThr = ceiling * (1 + (1 - clipAmt) * 1.2);
+    const os = this.os.up(ch, n), on = n << this.osLog2;
+    let satMax = 0, clipMax = 0, grMin = 0;
+    const k = 1 + 3.5 * harm;
+    const limRel = Math.exp(-1 / (0.12 * this.osRate)), limRelFast = Math.exp(-1 / (0.035 * this.osRate));
+    const laLen = this.laLen, minQ = this.minQ, mq = minQ.length;
+    for (let i = 0; i < on; i++) {
+      let pk = 0;
+      for (let c = 0; c < nc; c++) {
+        let v = os[c][i] * drive;
+        if (harm > 0.001) {
+          const sh = Math.tanh(k * (v + 0.08 * harm * v * v)) / k;
+          const wet = 0.35 + 0.65 * harm;
+          const y = v + wet * (sh - v);
+          satMax = Math.max(satMax, Math.abs(y - v));
+          v = this.dcBlock[c].process(y);
+        }
+        const av = Math.abs(v);
+        if (av > clipThr * 0.7) {
+          const knee0 = clipThr * 0.7, span = clipThr - knee0, t = (av - knee0) / span;
+          const out = knee0 + span * Math.tanh(t);
+          clipMax = Math.max(clipMax, av - out);
+          v = v < 0 ? -out : out;
+        }
+        os[c][i] = v;
+        pk = Math.max(pk, Math.abs(v));
+      }
+      const req = pk > ceiling ? ceiling / pk : 1;
+      while (this.qTail > this.qHead && minQ[(this.qTail - 1) % mq][1] >= req) this.qTail--;
+      const slot = minQ[this.qTail % mq]; slot[0] = this.idx; slot[1] = req; this.qTail++;
+      while (minQ[this.qHead % mq][0] <= this.idx - laLen - 1) this.qHead++;
+      const wmin = minQ[this.qHead % mq][1];
+      this.idx++;
+      const tgt = wmin, rel = this.limEnv < 0.8 ? limRel : limRelFast;
+      this.limEnv = tgt < this.limEnv ? tgt : (this.limEnv * rel + (1 - rel) * tgt);
+      this.boxSum += this.limEnv - this.boxBuf[this.boxPos]; this.boxBuf[this.boxPos] = this.limEnv; this.boxPos = (this.boxPos + 1) % laLen;
+      const g = this.boxSum / laLen;
+      grMin = Math.min(grMin, gainToDb(g));
+      for (let c = 0; c < nc; c++) {
+        const d = this.laDelay[c], delayed = d[this.laPos];
+        d[this.laPos] = os[c][i]; os[c][i] = delayed * g;
+      }
+      this.laPos = (this.laPos + 1) % laLen;
+    }
+    this.os.down(ch, n);
+    this.satAct = satMax; this.clipAct = gainToDb(1 + clipMax); this.grLimit = grMin;
+
+    // 5. output trim + final sample-peak safety at the ceiling
+    const outG = dbToGain(s.outputDb), hard = dbToGain(s.ceilingDb);
+    for (let c = 0; c < nc; c++) { const x = ch[c]; for (let i = 0; i < n; i++) x[i] = clamp(-hard, hard, x[i] * outG); }
+    this.dryPos = (this.dryPos + n) & 16383;
+  }
+
+  // dry signal aligned with the processed output (same latency)
+  readDry(dst, n) {
+    const start = this.dryPos - n - this.latency;
+    for (let c = 0; c < this.numCh; c++) { const d = this.dryDelay[c], y = dst[c]; for (let i = 0; i < n; i++) y[i] = d[(start + i) & 16383]; }
+  }
+}
+
+return { Engine, LoudnessMeter, kUniverses, defaultSettings, dbToGain, gainToDb };
+})();
+if (typeof module !== 'undefined') module.exports = OM;
+</script>
+<script>
+'use strict';
+const SRC = document.getElementById('omsrc').textContent;
+const OM = new Function(SRC + '\nreturn OM;')();
+const $ = id => document.getElementById(id);
+
+// ---------- language ----------
+const ES = {
+  t1: 'MASTERING · BUS DE MEZCLA', t2: 'EL MOTOR DEL PLUGIN, EN TU NAVEGADOR',
+  h1: 'Escúchalo. <em>Después</em> decides.',
+  lead: 'Suelta tu mezcla o toca la nuestra. Elige un universo, sube el Ω y cambia A/B: el original regresa con el mismo volumen, para que oigas lo que hace OMEGA y no solo que suena más fuerte.',
+  lufsS: 'LUFS CORTO PLAZO · SALIDA', start: '▶ Tocar el demo', startS: 'o suelta tu mezcla en cualquier parte de la página (WAV, MP3, FLAC, AIFF)',
+  pick: '+ TU MEZCLA', demoBtn: 'DEMO', abOnS: 'ACTIVO · presiona B para cambiar', orig: 'Original', abOffS: 'tu mezcla, sin tocar',
+  lm: 'Comparar con el mismo volumen (A/B justo)', keys: 'ESPACIO tocar · B A/B · 1–6 universo',
+  mIn: 'ENTRADA · CORTO', mOut: 'SALIDA · CORTO', mInt: 'SALIDA · INTEGRADO', mGain: 'MÁS FUERTE', lim: 'LÍMITE', wid: 'ANCHO',
+  note: 'Edición para navegador del motor de OMEGA (estéreo, oversampling 4×). El plugin suma calidad 8×, surround hasta 7.1.4, igualar referencia, medición true peak y los asistentes.',
+  s1: '01 · Universo', s1s: 'CARÁCTER', s2: '02 · Cantidad Ω', s2s: 'CUÁNTO DEL UNIVERSO', s3: '03 · Sonoridad', s3s: 'OBJETIVO · DRIVE · TECHO',
+  drive: 'Sonoridad', ceil: 'Techo', s4: '04 · Detalle', s4s: 'TONO · DINÁMICA · ESTÉREO',
+  how: 'Cómo escuchar: usa audífonos o buenos monitores, ajusta tu volumen en ORIGINAL y luego cambia a OMEGA. Con el volumen igualado, lo que oigas de diferencia es tono, pegamento y golpe, no volumen.',
+  ctaH: '¿Te gustó? Es tuyo 15 días.', ctaP: 'El plugin completo, sin nada bloqueado: todos los universos, calidad 8×, surround, igualar referencia. Después un solo pago, tuyo para siempre, en hasta 2 computadoras.',
+  trial: 'Prueba gratis', trialS: '15 DÍAS · MAC Y WINDOWS · VST3 · AU →', buyS: 'COMPRAR OMEGA · O US$69 CON CONSTELLATION →',
+  f1: 'Seis universos', f1s: 'Pegamento cálido, golpe, brillo moderno, fuerte y denso, oscuro vintage o transparente.',
+  f2: 'Un solo Ω', f2s: 'Una perilla mueve juntos EQ, pegamento de tres bandas, golpe, armónicos, ancho y clip.',
+  f3: 'A/B honesto', f3s: 'Comparación con volumen igualado y delta en el plugin: lo más fuerte nunca te engaña.',
+  f4: 'De estéreo a 7.1.4', f4s: 'Masters para streaming, clubes y mezclas tipo Atmos, con limitador seguro en true peak.',
+  page: 'página del producto', manual: 'manual', don: 'Donar', drop: 'SUELTA TU MEZCLA'
+};
+const EN = {};
+document.querySelectorAll('[data-i]').forEach(e => EN[e.dataset.i] = e.innerHTML);
+EN.drop = 'DROP YOUR MIX';
+let lang = 'en';
+try { const q = new URLSearchParams(location.search).get('lang') || localStorage.getItem('omega-lang'); if (q === 'es' || (!q && (navigator.language || '').startsWith('es'))) lang = 'es'; } catch (e) {}
+function setLang(l) {
+  lang = l; document.documentElement.lang = l;
+  const D = l === 'es' ? ES : EN;
+  document.querySelectorAll('[data-i]').forEach(e => { if (D[e.dataset.i] != null) e.innerHTML = D[e.dataset.i]; });
+  $('viz').dataset.drop = D.drop;
+  $('en').classList.toggle('on', l === 'en'); $('es').classList.toggle('on', l === 'es');
+  try { localStorage.setItem('omega-lang', l); } catch (e) {}
+  buildUnis(); buildDetail(); showUni();
+}
+$('en').onclick = () => setLang('en'); $('es').onclick = () => setLang('es');
+
+// ---------- settings ----------
+const S = Object.assign(OM.defaultSettings(), { amount: 0.6, driveDb: 4 });
+let target = 'off', mode = 'on', matchOn = true;
+const DET = [
+  ['low', 'Low', 'Graves', -6, 6, 0.1, 'dB'], ['mid', 'Mid', 'Medios', -6, 6, 0.1, 'dB'], ['high', 'High', 'Agudos', -6, 6, 0.1, 'dB'], ['air', 'Air', 'Aire', -6, 6, 0.1, 'dB'],
+  ['tame', 'Tame', 'Suavizar', -1, 1, 0.01, ''], ['punch', 'Punch', 'Golpe', -1, 1, 0.01, ''], ['glue', 'Glue', 'Pegamento', -1, 1, 0.01, ''], ['harmonics', 'Harmonics', 'Armónicos', -1, 1, 0.01, ''],
+  ['width', 'Width', 'Ancho', -1, 1, 0.01, ''], ['clip', 'Clip', 'Clip', -1, 1, 0.01, ''], ['bassMonoHz', 'Bass mono', 'Bajo mono', 0, 300, 1, 'Hz']
+];
+const fmt = (v, u) => u === 'Hz' ? (v < 20 ? 'off' : Math.round(v) + ' Hz') : u === 'dB' ? (v > 0 ? '+' : '') + v.toFixed(1) + ' dB' : (v > 0 ? '+' : '') + Math.round(v * 100) + '%';
+function buildDetail() {
+  const d = $('detail'); d.innerHTML = '';
+  for (const [k, en, es, lo, hi, st, u] of DET) {
+    const w = document.createElement('div'); w.className = 'knob';
+    w.innerHTML = `<label>${lang === 'es' ? es : en}</label><input type="range" min="${lo}" max="${hi}" step="${st}" value="${S[k]}"><output>${fmt(S[k], u)}</output>`;
+    const r = w.querySelector('input'), o = w.querySelector('output');
+    r.oninput = () => { S[k] = +r.value; o.textContent = fmt(S[k], u); send(); };
+    r.ondblclick = () => { r.value = k === 'bassMonoHz' ? 0 : 0; r.oninput(); };
+    d.appendChild(w);
+  }
+}
+function buildUnis() {
+  const u = $('unis'); u.innerHTML = '';
+  OM.kUniverses.forEach((x, i) => {
+    const b = document.createElement('button'); b.className = 'uni' + (i === S.universe ? ' on' : '');
+    b.innerHTML = `<i style="background:${x.colour}"></i><b>${lang === 'es' ? x.es : x.en}</b><span>${lang === 'es' ? x.tagEs : x.tagEn}</span>`;
+    b.onclick = () => setUni(i);
+    u.appendChild(b);
+  });
+}
+function setUni(i) { S.universe = i; [...$('unis').children].forEach((b, k) => b.classList.toggle('on', k === i)); showUni(); send(); }
+function showUni() { const x = OM.kUniverses[S.universe]; $('uName').textContent = lang === 'es' ? x.es : x.en; $('uTag').textContent = lang === 'es' ? x.tagEs : x.tagEn; document.documentElement.style.setProperty('--u', x.colour); }
+const amount = $('amount'), drive = $('drive'), ceiling = $('ceiling');
+amount.oninput = () => { S.amount = +amount.value; $('amountV').textContent = Math.round(S.amount * 100) + '%'; send(); };
+drive.oninput = () => { S.driveDb = +drive.value; $('driveV').textContent = '+' + S.driveDb.toFixed(1) + ' dB'; if (!autoMove) setTarget('off'); send(); };
+ceiling.oninput = () => { S.ceilingDb = +ceiling.value; $('ceilingV').textContent = S.ceilingDb.toFixed(1).replace('-', '−') + ' dB'; send(); };
+function setTarget(t) { target = t; [...$('targets').children].forEach(b => b.classList.toggle('on', b.dataset.t === String(t))); }
+[...$('targets').children].forEach(b => b.onclick = () => setTarget(b.dataset.t === 'off' ? 'off' : +b.dataset.t));
+function setMode(m) { mode = m; $('abOn').classList.toggle('on', m === 'on'); $('abOff').classList.toggle('on', m === 'off'); send(); }
+$('abOn').onclick = () => setMode('on'); $('abOff').onclick = () => setMode('off');
+$('lm').onchange = () => { matchOn = $('lm').checked; send(); };
+
+// ---------- audio ----------
+let ctx, node, analyser, buffer = null, src = null, startAt = 0, offset = 0, playing = false, trackName = '', isDemo = true;
+const WORKLET = `
+class OmegaProc extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.e = new OM.Engine(); this.e.prepare(sampleRate, 128, 2);
+    this.s = OM.defaultSettings(); this.mode = 'on'; this.match = true; this.mg = 1;
+    this.mi = new OM.LoudnessMeter(); this.mi.prepare(sampleRate, 2);
+    this.mo = new OM.LoudnessMeter(); this.mo.prepare(sampleRate, 2);
+    this.L = new Float32Array(128); this.R = new Float32Array(128); this.dL = new Float32Array(128); this.dR = new Float32Array(128);
+    this.k = 0; this.every = Math.round(sampleRate / 128 / 30); this.ik = 0; this.integ = -100; this.hold = [0, 0, 0, 0];
+    this.port.onmessage = ev => { const d = ev.data; if (d.s) Object.assign(this.s, d.s); if (d.mode) this.mode = d.mode; if ('match' in d) this.match = d.match; if (d.reset) { this.mi.resetIntegrated(); this.mo.resetIntegrated(); this.integ = -100; } };
+  }
+  process(inputs, outputs) {
+    const out = outputs[0], inp = inputs[0], n = out[0].length;
+    if (!inp || !inp.length || !inp[0]) { for (const o of out) o.fill(0); return true; }
+    const a = inp[0], b = inp[1] || inp[0];
+    if (this.L.length !== n) { this.L = new Float32Array(n); this.R = new Float32Array(n); this.dL = new Float32Array(n); this.dR = new Float32Array(n); }
+    this.L.set(a); this.R.set(b);
+    this.mi.process([this.L, this.R], n);
+    this.e.process([this.L, this.R], n, this.s);
+    this.mo.process([this.L, this.R], n);
+    this.e.readDry([this.dL, this.dR], n);
+    if (this.mo.shortTerm > -60 && this.mi.shortTerm > -60) {
+      const t = Math.pow(10, (this.mo.shortTerm - this.mi.shortTerm) / 20);
+      this.mg += 0.004 * (t - this.mg);
+    }
+    const o0 = out[0], o1 = out[1] || out[0];
+    if (this.mode === 'off') { const g = this.match ? this.mg : 1; for (let i = 0; i < n; i++) { o0[i] = this.dL[i] * g; o1[i] = this.dR[i] * g; } }
+    else { o0.set(this.L); if (o1 !== o0) o1.set(this.R); }
+    const E = this.e; for (let b = 0; b < 3; b++) this.hold[b] = Math.min(this.hold[b], E.grBand[b]); this.hold[3] = Math.min(this.hold[3], E.grLimit);
+    if (++this.k >= this.every) {
+      this.k = 0;
+      if (++this.ik >= 15) { this.ik = 0; this.integ = this.mo.integrated(); }
+      const e = this.e;
+      this.port.postMessage({ inS: this.mi.shortTerm, outS: this.mo.shortTerm, outM: this.mo.momentary, outI: this.integ, gr: this.hold.slice(0, 3), lim: this.hold[3], width: e.widthNow, corr: e.corr, mg: 20 * Math.log10(this.mg) });
+      this.hold = [0, 0, 0, 0];
+    }
+    return true;
+  }
+}
+registerProcessor('omega', OmegaProc);`;
+
+let meters = { inS: -100, outS: -100, outM: -100, outI: -100, gr: [0, 0, 0], lim: 0, width: 1, mg: 0 };
+async function ensureCtx() {
+  if (ctx) { if (ctx.state !== 'running') await ctx.resume(); return; }
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
+  const url = URL.createObjectURL(new Blob([SRC + '\n' + WORKLET], { type: 'application/javascript' }));
+  await ctx.audioWorklet.addModule(url);
+  node = new AudioWorkletNode(ctx, 'omega', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
+  node.port.onmessage = ev => { meters = ev.data; };
+  analyser = ctx.createAnalyser(); analyser.fftSize = 2048; analyser.smoothingTimeConstant = 0.78;
+  node.connect(analyser); analyser.connect(ctx.destination);
+  send();
+}
+function send() { if (node) node.port.postMessage({ s: Object.assign({}, S), mode, match: matchOn }); }
+
+function startSrc(at) {
+  if (src) { try { src.stop(); } catch (e) {} src.disconnect(); }
+  src = ctx.createBufferSource(); src.buffer = buffer; src.loop = true; src.connect(node);
+  offset = at % buffer.duration; startAt = ctx.currentTime - offset; src.start(0, offset); playing = true; $('play').textContent = '❚❚';
+}
+async function play() {
+  await ensureCtx();
+  if (!buffer) { $('tName').textContent = lang === 'es' ? 'Preparando el demo…' : 'Rendering the demo…'; buffer = await makeDemo(ctx.sampleRate); setName(); }
+  $('hint').style.display = 'none';
+  startSrc(offset);
+}
+function pause() { if (src) { offset = (ctx.currentTime - startAt) % buffer.duration; try { src.stop(); } catch (e) {} src = null; } playing = false; $('play').textContent = '▶'; }
+$('play').onclick = () => playing ? pause() : play();
+$('start').onclick = play;
+$('prog').onclick = ev => { if (!buffer) return; const r = $('prog').getBoundingClientRect(); const t = (ev.clientX - r.left) / r.width * buffer.duration; if (playing) startSrc(t); else offset = t; };
+function setName() { $('tName').textContent = isDemo ? (lang === 'es' ? 'DEMO — "Signal Print" (sin masterizar, 122 BPM)' : 'DEMO — "Signal Print" (unmastered, 122 BPM)') : trackName; }
+$('demo').onclick = async () => { await ensureCtx(); pause(); isDemo = true; buffer = await makeDemo(ctx.sampleRate); offset = 0; setName(); node.port.postMessage({ reset: true }); play(); };
+$('pick').onclick = () => $('file').click();
+$('file').onchange = () => { const f = $('file').files[0]; if (f) loadFile(f); };
+async function loadFile(f) {
+  await ensureCtx();
+  $('tName').textContent = (lang === 'es' ? 'Cargando ' : 'Loading ') + f.name + '…';
+  try {
+    const buf = await ctx.decodeAudioData(await f.arrayBuffer());
+    pause(); buffer = buf; isDemo = false; trackName = f.name; offset = 0; setName(); node.port.postMessage({ reset: true }); play();
+  } catch (e) { $('tName').textContent = lang === 'es' ? 'No pude leer ese archivo. Prueba WAV o MP3.' : 'Could not read that file. Try WAV or MP3.'; }
+}
+const viz = $('viz');
+['dragenter', 'dragover'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); viz.classList.add('drag'); }));
+['dragleave', 'drop'].forEach(t => document.addEventListener(t, e => { e.preventDefault(); if (t === 'drop' || e.target === document.documentElement) viz.classList.remove('drag'); }));
+document.addEventListener('drop', e => { viz.classList.remove('drag'); const f = e.dataTransfer && e.dataTransfer.files[0]; if (f) loadFile(f); });
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
+  if (e.code === 'Space') { e.preventDefault(); playing ? pause() : play(); }
+  else if (e.key === 'b' || e.key === 'B') setMode(mode === 'on' ? 'off' : 'on');
+  else if (/^[1-6]$/.test(e.key)) setUni(+e.key - 1);
+});
+
+// ---------- the demo mix: rendered here, unmastered on purpose (peaks near −2 dBFS, no limiting) ----------
+async function makeDemo(sr) {
+  const bpm = 122, beat = 60 / bpm, bars = 16, dur = bars * 4 * beat;
+  const oc = new OfflineAudioContext(2, Math.ceil(dur * sr), sr);
+  const bus = oc.createGain(); bus.gain.value = 0.9; bus.connect(oc.destination);
+  const noise = oc.createBuffer(1, sr, sr); { const d = noise.getChannelData(0); let s = 12345; for (let i = 0; i < d.length; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; d[i] = s / 0x3fffffff - 1; } }
+  const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
+  const pan = (p) => { const n = oc.createStereoPanner(); n.pan.value = p; n.connect(bus); return n; };
+  const kick = t => { const o = oc.createOscillator(), g = oc.createGain(); o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(46, t + 0.12); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.85, t + 0.004); g.gain.exponentialRampToValueAtTime(0.001, t + 0.42); o.connect(g); g.connect(bus); o.start(t); o.stop(t + 0.45); };
+  const nz = (t, len, type, f, q, amp, dest) => { const s = oc.createBufferSource(); s.buffer = noise; const fl = oc.createBiquadFilter(); fl.type = type; fl.frequency.value = f; fl.Q.value = q; const g = oc.createGain(); g.gain.setValueAtTime(amp, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); s.connect(fl); fl.connect(g); g.connect(dest); s.start(t, Math.random() * 0.5); s.stop(t + len + 0.02); };
+  const clap = t => { const d = pan(0); for (const o of [0, 0.011, 0.023]) nz(t + o, o === 0.023 ? 0.18 : 0.02, 'bandpass', 1400, 1.2, 0.5, d); };
+  const hatBus = pan(0.25), plBus = pan(-0.3);
+  const hat = (t, a, open) => nz(t, open ? 0.22 : 0.045, 'highpass', 8000, 0.7, a, hatBus);
+  const bassF = oc.createBiquadFilter(); bassF.type = 'lowpass'; bassF.frequency.value = 420; bassF.Q.value = 2; bassF.connect(bus);
+  const bass = (t, m, len) => { const o = oc.createOscillator(), g = oc.createGain(); o.type = 'sawtooth'; o.frequency.value = mtof(m); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32, t + 0.008); g.gain.setTargetAtTime(0.0001, t + len * 0.7, 0.03); o.connect(g); g.connect(bassF); o.start(t); o.stop(t + len + 0.2); };
+  const padF = oc.createBiquadFilter(); padF.type = 'lowpass'; padF.frequency.value = 1600; padF.Q.value = 0.5;
+  const padG = oc.createGain(); padG.gain.value = 0.05; padF.connect(padG); padG.connect(bus);
+  const chord = (t, ns, len) => { for (const m of ns) for (const det of [-7, 7]) { const o = oc.createOscillator(), g = oc.createGain(), p = oc.createStereoPanner(); o.type = 'sawtooth'; o.frequency.value = mtof(m); o.detune.value = det; p.pan.value = det / 14; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1, t + 0.25); g.gain.setTargetAtTime(0.0001, t + len - 0.1, 0.15); o.connect(g); g.connect(p); p.connect(padF); o.start(t); o.stop(t + len + 0.8); } };
+  const pluck = (t, m) => { const o = oc.createOscillator(), f = oc.createBiquadFilter(), g = oc.createGain(); o.type = 'square'; o.frequency.value = mtof(m); f.type = 'lowpass'; f.Q.value = 4; f.frequency.setValueAtTime(3200, t); f.frequency.exponentialRampToValueAtTime(500, t + 0.2); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.07, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.26); o.connect(f); f.connect(g); g.connect(plBus); o.start(t); o.stop(t + 0.3); };
+  const prog = [[57, [69, 72, 76]], [53, [65, 69, 72]], [48, [64, 67, 72]], [55, [67, 71, 74]]];
+  for (let bar = 0; bar < bars; bar++) {
+    const t0 = bar * 4 * beat, [root, ch] = prog[bar % 4], full = bar >= 4, br = bar === 7 || bar === 15;
+    chord(t0, ch, 4 * beat);
+    for (let b = 0; b < 4; b++) {
+      const t = t0 + b * beat;
+      if (full && !(br && b === 3)) kick(t);
+      if (full && (b === 1 || b === 3)) clap(t);
+      hat(t + beat / 2, 0.22, bar % 2 === 1 && b === 3);
+      for (const s16 of [0.25, 0.75]) hat(t + s16 * beat, full ? 0.07 : 0.05, false);
+      bass(t + beat / 2, root - 12 + (b === 3 && bar % 2 ? 7 : 0), beat / 2);
+      if (bar >= 8) for (let s = 0; s < 4; s++) pluck(t + s * beat / 4, ch[(b * 4 + s) % 3] + 12 * ((s + b) % 2));
+    }
+  }
+  const out = await oc.startRendering();
+  let pk = 0; for (let c = 0; c < 2; c++) { const d = out.getChannelData(c); for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i])); }
+  const g = 0.8 / Math.max(pk, 1e-6); for (let c = 0; c < 2; c++) { const d = out.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= g; }
+  return out;
+}
+
+// ---------- meters, auto target, picture ----------
+let autoMove = false, lastAuto = 0;
+const fmtL = v => v <= -60 ? '—' : v.toFixed(1);
+function meterTick(now) {
+  const m = meters;
+  $('mIn').textContent = fmtL(m.inS); $('mOut').textContent = fmtL(m.outS); $('mInt').textContent = fmtL(m.outI);
+  const diff = m.outS > -60 && m.inS > -60 ? m.outS - m.inS : 0;
+  $('mGain').textContent = (diff >= 0 ? '+' : '') + diff.toFixed(1) + ' dB';
+  $('bigL').textContent = fmtL(mode === 'on' ? m.outS : (matchOn ? m.outS : m.inS));
+  for (let b = 0; b < 3; b++) { const g = m.gr[b] || 0; $('g' + b).textContent = g.toFixed(1); $('b' + b).style.width = Math.min(100, -g / 8 * 100) + '%'; }
+  $('g3').textContent = (m.lim || 0).toFixed(1); $('b3').style.width = Math.min(100, -(m.lim || 0) / 8 * 100) + '%';
+  $('g4').textContent = Math.round((m.width || 1) * 100) + '%'; $('b4').style.width = Math.min(100, ((m.width || 1) - 0.6) / 0.8 * 100) + '%';
+  if (buffer && playing) $('progI').style.width = (((ctx.currentTime - startAt) % buffer.duration) / buffer.duration * 100) + '%';
+  if (target !== 'off' && playing && now - lastAuto > 400 && m.outS > -60) {
+    lastAuto = now;
+    const err = target - m.outS, nd = Math.max(0, Math.min(18, S.driveDb + Math.max(-1.5, Math.min(1.5, err * 0.5))));
+    if (Math.abs(nd - S.driveDb) > 0.05) { S.driveDb = nd; autoMove = true; drive.value = nd; drive.oninput(); autoMove = false; }
+  }
+}
+const cv = $('cv'), g2 = cv.getContext('2d');
+const stars = Array.from({ length: 220 }, (_, i) => ({ a: Math.random() * Math.PI * 2, r: Math.random(), s: 0.2 + Math.random() * 0.8, z: Math.random() }));
+let fbin, phase = 0;
+function draw(now) {
+  meterTick(now);
+  const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth * dpr, H = cv.clientHeight * dpr;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const col = OM.kUniverses[S.universe].colour, on = mode === 'on';
+  g2.fillStyle = '#0b0b0c'; g2.fillRect(0, 0, W, H);
+  const cx = W * 0.5, cy = H * 0.5, R = Math.min(W, H) * 0.3;
+  let bands = null, energy = 0;
+  if (analyser) { if (!fbin) fbin = new Uint8Array(analyser.frequencyBinCount); analyser.getByteFrequencyData(fbin); bands = fbin; for (let i = 2; i < 120; i++) energy += fbin[i]; energy /= 118 * 255; }
+  phase += 0.002 + energy * 0.02;
+  // grid (signal print)
+  g2.strokeStyle = 'rgba(237,233,223,0.06)'; g2.lineWidth = dpr;
+  for (let x = 0; x < W; x += 40 * dpr) { g2.beginPath(); g2.moveTo(x, 0); g2.lineTo(x, H); g2.stroke(); }
+  for (let y = 0; y < H; y += 40 * dpr) { g2.beginPath(); g2.moveTo(0, y); g2.lineTo(W, y); g2.stroke(); }
+  // stars
+  for (const s of stars) {
+    s.r += (0.0006 + energy * 0.006) * s.s; if (s.r > 1) { s.r = 0.02; s.a = Math.random() * Math.PI * 2; }
+    const rr = s.r * Math.max(W, H) * 0.75, x = cx + Math.cos(s.a + phase * 0.2) * rr, y = cy + Math.sin(s.a + phase * 0.2) * rr * 0.62;
+    g2.fillStyle = s.z > 0.85 ? col : 'rgba(237,233,223,' + (0.25 + s.r * 0.6) + ')';
+    const sz = (0.8 + s.r * 2.4) * dpr; g2.fillRect(x, y, sz, sz);
+  }
+  // spectrum ring
+  const N = 96;
+  for (let k = 0; k < N; k++) {
+    const t = k / N, bin = bands ? Math.floor(2 + Math.pow(t, 2.2) * 700) : 0, v = bands ? bands[bin] / 255 : 0.04 + 0.03 * Math.sin(phase * 8 + k);
+    const ang = -Math.PI / 2 + t * Math.PI * 2, r0 = R * 0.78, r1 = r0 + (8 + v * R * 0.9) ;
+    g2.strokeStyle = on ? col : '#ede9df'; g2.lineWidth = (on ? 4 : 2) * dpr; g2.globalAlpha = on ? 0.95 : 0.55;
+    g2.beginPath(); g2.moveTo(cx + Math.cos(ang) * r0, cy + Math.sin(ang) * r0); g2.lineTo(cx + Math.cos(ang) * r1, cy + Math.sin(ang) * r1); g2.stroke();
+  }
+  g2.globalAlpha = 1;
+  // core: Ω
+  g2.fillStyle = on ? col : '#ede9df'; g2.beginPath(); g2.arc(cx, cy, R * (0.5 + energy * 0.12), 0, Math.PI * 2); g2.fill();
+  g2.fillStyle = '#0b0b0c'; g2.font = `900 ${Math.round(R * 0.62)}px A, sans-serif`; g2.textAlign = 'center'; g2.textBaseline = 'middle';
+  g2.fillText(on ? 'Ω' : 'A', cx, cy + R * 0.04);
+  // registration marks
+  g2.strokeStyle = 'rgba(237,233,223,0.5)'; g2.lineWidth = dpr;
+  for (const [x, y] of [[18 * dpr, 18 * dpr], [W - 18 * dpr, H - 18 * dpr]]) { g2.beginPath(); g2.arc(x, y, 7 * dpr, 0, Math.PI * 2); g2.moveTo(x - 11 * dpr, y); g2.lineTo(x + 11 * dpr, y); g2.moveTo(x, y - 11 * dpr); g2.lineTo(x, y + 11 * dpr); g2.stroke(); }
+  requestAnimationFrame(draw);
+}
+
+buildUnis(); buildDetail(); setLang(lang); amount.oninput(); drive.oninput(); ceiling.oninput();
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
