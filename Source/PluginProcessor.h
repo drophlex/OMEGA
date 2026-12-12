@@ -122,7 +122,7 @@ private:
     juce::dsp::FFT fft { 12 }; std::vector<float> fftWork;
     std::vector<float> histOut, histIn; int histPos = 0;
     std::array<double, 10> accOut {}, accIn {}; double accN = 0;
-    float autoInputLeft = 0, autoInputMax = -100, loudLeft = 0, loudWindowMax = -100, loudTrimLeft = 0, loudTrimClock = 0, loudTrimSec = 0, loudTrimDrive = -1; int loudStable = 0;
+    float autoInputLeft = 0, autoInputMax = -100, loudLeft = 0, loudWindowMax = -100, loudTrimLeft = 0, loudTrimClock = 0, loudTrimSec = 0, loudTrimDrive = -1, loudTrimBase = 0; int loudStable = 0;
     float autoPeak = -100, autoPlaySec = 0, snapLeft = 3.5f, learnSec = 0; bool autoSnap = true, autoLoudDone = false;
     std::array<juce::ValueTree, 2> snapshots;
     std::unique_ptr<juce::Thread> renderThread;
