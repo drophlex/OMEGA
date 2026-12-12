@@ -401,7 +401,7 @@ void OmegaProcessor::timerCallback()
             }
             loudWindowMax = -100.0f;
         }
-        if (loudLeft <= 0) { meterOut.resetIntegrated(); loudTrimLeft = 120.0f; loudTrimClock = 0; loudTrimSec = 0; loudTrimDrive = P ("drive")->load(); }
+        if (loudLeft <= 0) { meterOut.resetIntegrated(); loudTrimLeft = 120.0f; loudTrimClock = 0; loudTrimSec = 0; loudTrimDrive = loudTrimBase = P ("drive")->load(); }
     }
     // after the quick match, keep listening for two minutes and trim the drive so the song's INTEGRATED
     // loudness (what Spotify / Apple measure) lands on the target, not just the part that was playing
@@ -409,7 +409,7 @@ void OmegaProcessor::timerCallback()
     {
         loudTrimLeft -= dt; loudTrimSec += dt; loudTrimClock += dt;
         if (std::abs (P ("drive")->load() - loudTrimDrive) > 0.05f) loudTrimLeft = 0;   // the user took the knob: hands off
-        if (loudTrimSec > 10.0f && loudTrimClock >= 3.0f)
+        if (loudTrimSec > 10.0f && loudTrimClock >= 3.0f && meterOut.blockCount() >= 100)   // ≥ 10 s of real audio measured
         {
             loudTrimClock = 0;
             const float tgt = targetLufs ((int) P ("target")->load()), I = meterOut.integrated();
@@ -417,7 +417,7 @@ void OmegaProcessor::timerCallback()
             {
                 const float err = tgt - I;
                 if (std::abs (err) > 0.25f)
-                    { setP ("drive", juce::jlimit (0.0f, 18.0f, P ("drive")->load() + juce::jlimit (-0.6f, 0.4f, 0.5f * err))); loudTrimDrive = P ("drive")->load(); }
+                    { setP ("drive", juce::jlimit (juce::jmax (0.0f, loudTrimBase - 6.0f), juce::jmin (18.0f, loudTrimBase + 4.0f), P ("drive")->load() + juce::jlimit (-0.6f, 0.4f, 0.5f * err))); loudTrimDrive = P ("drive")->load(); }
             }
         }
     }

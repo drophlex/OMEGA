@@ -197,6 +197,7 @@ struct LoudnessMeter
         std::sort (r.begin(), r.end());
         return r[(size_t) (0.95 * (r.size() - 1))] - r[(size_t) (0.10 * (r.size() - 1))];
     }
+    size_t blockCount() { const juce::SpinLock::ScopedLockType sl (histLock); return hist.size(); }
     void resetIntegrated() { const juce::SpinLock::ScopedLockType sl (histLock); hist.clear(); }
 };
 
