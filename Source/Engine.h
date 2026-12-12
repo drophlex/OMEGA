@@ -750,7 +750,7 @@ private:
     Biquad eqLow[kMaxCh], eqMid[kMaxCh], eqHigh[kMaxCh], eqAir[kMaxCh], eqMatch[kMaxCh][10], subHp[kMaxCh], tameEq[kMaxCh];
     // DC blocker after the saturator: one pole in double precision (a float biquad at 8 Hz / 192 kHz is noisy
     // and made the two channels of a mono source drift apart by up to −40 dB)
-    struct DcBlock { double x1 = 0, y1 = 0, R = 0.9997; void set (double fs, double f) { R = std::exp (-2.0 * M_PI * f / fs); } void clear() { x1 = y1 = 0; }
+    struct DcBlock { double x1 = 0, y1 = 0, R = 0.9997; void set (double fs, double f) { R = std::exp (-2.0 * juce::MathConstants<double>::pi * f / fs); } void clear() { x1 = y1 = 0; }
                      inline float process (float x) noexcept { const double y = (double) x - x1 + R * y1; x1 = x; y1 = y; return (float) y; } } dcBlock[kMaxCh];
     Biquad tameDet, sideHp[2];
     Biquad rumble[kMaxCh][2], sunLow[kMaxCh], sunHigh[kMaxCh], warmDc[kMaxCh], dustHp[kMaxCh][4];
