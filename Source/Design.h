@@ -169,28 +169,92 @@ public:
     }
     juce::Typeface::Ptr getTypefaceForFont (const juce::Font&) override { return Fonts::get().ui; }
 
+    // Machined knob: printed scale, lit value arc, knurled aluminium-black body, brushed cap, coloured index.
     void drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider& s) override
     {
-        auto b = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (4);
+        auto b = juce::Rectangle<float> ((float) x, (float) y, (float) w, (float) h).reduced (3);
         const float r = juce::jmin (b.getWidth(), b.getHeight()) * 0.5f; const auto c = b.getCentre();
         const auto col = s.findColour (juce::Slider::rotarySliderFillColourId);
-        // ticks
-        for (int i = 0; i <= 10; ++i)
-        {
-            const float a = a0 + (a1 - a0) * (float) i / 10.0f;
-            const auto p1 = c.getPointOnCircumference (r, a), p2 = c.getPointOnCircumference (r - (i % 5 == 0 ? 6.0f : 3.0f), a);
-            g.setColour (i % 5 == 0 ? C::paper.withAlpha (0.7f) : C::grey.withAlpha (0.6f)); g.drawLine (p1.x, p1.y, p2.x, p2.y, 1.0f);
-        }
+        const bool hot = s.isMouseOverOrDragging();
         const bool bip = s.getMinimum() < 0 && s.getMaximum() > 0;
         const float z = bip ? (float) (-s.getMinimum() / (s.getMaximum() - s.getMinimum())) : 0.0f;
         const float as = a0 + z * (a1 - a0), av = a0 + pos * (a1 - a0);
-        juce::Path arc; arc.addCentredArc (c.x, c.y, r - 10, r - 10, 0, juce::jmin (as, av), juce::jmax (as, av), true);
-        g.setColour (col); g.strokePath (arc, juce::PathStrokeType (5.0f, juce::PathStrokeType::mitered, juce::PathStrokeType::butt));
-        const float ir = r - 15;
-        g.setColour (C::ink2); g.fillEllipse (c.x - ir, c.y - ir, ir * 2, ir * 2);
-        g.setColour (C::rule); g.drawEllipse (c.x - ir, c.y - ir, ir * 2, ir * 2, 1.0f);
-        const auto tip = c.getPointOnCircumference (ir, av), base = c.getPointOnCircumference (ir * 0.25f, av);
-        g.setColour (C::paper); g.drawLine (base.x, base.y, tip.x, tip.y, 2.0f);
+        const float arcR = r - 3.0f;
+
+        // printed scale: 21 ticks, majors every 5, a dot at the detent
+        for (int i = 0; i <= 20; ++i)
+        {
+            const float a = a0 + (a1 - a0) * (float) i / 20.0f;
+            const bool major = i % 5 == 0;
+            const auto p1 = c.getPointOnCircumference (r + 1.5f, a), p2 = c.getPointOnCircumference (r - (major ? 4.5f : 2.0f), a);
+            const bool lit = (a >= juce::jmin (as, av) - 0.001f && a <= juce::jmax (as, av) + 0.001f);
+            g.setColour (lit ? col.withAlpha (0.95f) : (major ? C::paper.withAlpha (0.55f) : C::grey.withAlpha (0.45f)));
+            g.drawLine (p1.x, p1.y, p2.x, p2.y, major ? 1.4f : 1.0f);
+        }
+        if (bip) { const auto d = c.getPointOnCircumference (r + 5.5f, as); g.setColour (C::paper.withAlpha (0.8f)); g.fillEllipse (d.x - 1.6f, d.y - 1.6f, 3.2f, 3.2f); }
+
+        // value arc: dark groove + lit stroke with a soft glow
+        juce::Path groove; groove.addCentredArc (c.x, c.y, arcR - 6, arcR - 6, 0, a0, a1, true);
+        g.setColour (juce::Colours::black.withAlpha (0.55f)); g.strokePath (groove, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        if (std::abs (av - as) > 0.002f)
+        {
+            juce::Path arc; arc.addCentredArc (c.x, c.y, arcR - 6, arcR - 6, 0, juce::jmin (as, av), juce::jmax (as, av), true);
+            g.setColour (col.withAlpha (hot ? 0.30f : 0.16f)); g.strokePath (arc, juce::PathStrokeType (10.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (col); g.strokePath (arc, juce::PathStrokeType (3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+
+        // body: drop shadow, knurled skirt, rim light
+        const float br = arcR - 11.0f;
+        if (br < 6) return;
+        g.setColour (juce::Colours::black.withAlpha (0.55f)); g.fillEllipse (c.x - br + 1.5f, c.y - br + 3.0f, br * 2, br * 2);
+        {
+            juce::ColourGradient body (juce::Colour (0xff3a3a40), c.x - br * 0.6f, c.y - br, juce::Colour (0xff09090a), c.x + br * 0.5f, c.y + br, false);
+            g.setGradientFill (body); g.fillEllipse (c.x - br, c.y - br, br * 2, br * 2);
+        }
+        const int teeth = juce::jlimit (24, 60, (int) (br * 2.2f));
+        for (int i = 0; i < teeth; ++i)
+        {
+            const float a = av + juce::MathConstants<float>::twoPi * (float) i / (float) teeth;
+            const auto p1 = c.getPointOnCircumference (br - 0.5f, a), p2 = c.getPointOnCircumference (br * 0.84f, a);
+            const float lightness = 0.5f + 0.5f * std::cos (a + 2.3f);          // lit from the top-left
+            g.setColour (juce::Colours::white.withAlpha (0.05f + 0.13f * lightness)); g.drawLine (p1.x, p1.y, p2.x, p2.y, 1.0f);
+        }
+        {
+            juce::ColourGradient rim (juce::Colours::white.withAlpha (0.35f), c.x, c.y - br, juce::Colours::black.withAlpha (0.6f), c.x, c.y + br, false);
+            g.setGradientFill (rim); g.drawEllipse (c.x - br, c.y - br, br * 2, br * 2, 1.2f);
+        }
+        // cap: brushed, slightly domed
+        const float cr = br * 0.74f;
+        {
+            juce::ColourGradient cap (juce::Colour (0xff2b2b30), c.x, c.y - cr, juce::Colour (0xff121214), c.x, c.y + cr, false);
+            g.setGradientFill (cap); g.fillEllipse (c.x - cr, c.y - cr, cr * 2, cr * 2);
+            for (int i = 1; i < 6; ++i) { const float rr = cr * (float) i / 6.0f; g.setColour (juce::Colours::white.withAlpha (0.025f)); g.drawEllipse (c.x - rr, c.y - rr, rr * 2, rr * 2, 0.8f); }
+            juce::ColourGradient sheen (juce::Colours::white.withAlpha (hot ? 0.16f : 0.10f), c.x - cr * 0.4f, c.y - cr * 0.7f, juce::Colours::transparentWhite, c.x, c.y, true);
+            g.setGradientFill (sheen); g.fillEllipse (c.x - cr, c.y - cr, cr * 2, cr * 2);
+            g.setColour (juce::Colours::black.withAlpha (0.7f)); g.drawEllipse (c.x - cr, c.y - cr, cr * 2, cr * 2, 1.0f);
+        }
+        // index: coloured line with a lit tip
+        const auto tip = c.getPointOnCircumference (br * 0.93f, av), base = c.getPointOnCircumference (cr * 0.28f, av);
+        juce::Path ind; ind.startNewSubPath (base); ind.lineTo (tip);
+        g.setColour (juce::Colours::black.withAlpha (0.6f)); g.strokePath (ind, juce::PathStrokeType (4.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (col); g.strokePath (ind, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (juce::Colours::white); g.fillEllipse (tip.x - 1.6f, tip.y - 1.6f, 3.2f, 3.2f);
+    }
+
+    void drawTooltip (juce::Graphics& g, const juce::String& t, int w, int h) override
+    {
+        g.setColour (C::paper); g.fillRect (0, 0, w, h);
+        g.setColour (key); g.fillRect (0, 0, 4, h);
+        g.setColour (C::ink); g.setFont (body (13.5f));
+        g.drawFittedText (t, juce::Rectangle<int> (12, 4, w - 18, h - 8), juce::Justification::centredLeft, 6, 1.0f);
+    }
+    juce::Rectangle<int> getTooltipBounds (const juce::String& t, juce::Point<int> p, juce::Rectangle<int> parent) override
+    {
+        const int w = juce::jmin (380, (int) juce::GlyphArrangement::getStringWidth (body (13.5f), t) + 32);
+        const int lines = juce::jmax (1, (int) std::ceil (juce::GlyphArrangement::getStringWidth (body (13.5f), t) / (float) (w - 30)));
+        const int h = 14 + lines * 18;
+        return juce::Rectangle<int> (p.x > parent.getCentreX() ? p.x - w - 12 : p.x + 16, p.y > parent.getCentreY() ? p.y - h - 8 : p.y + 18, w, h)
+                 .constrainedWithin (parent);
     }
 
     void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down) override
@@ -229,7 +293,7 @@ public:
     juce::Label* createSliderTextBox (juce::Slider& s) override
     {
         auto* l = LookAndFeel_V4::createSliderTextBox (s);
-        l->setFont (mono (12.0f, true));
+        l->setFont (mono (13.0f, true));
         l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
         l->setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
         l->setColour (juce::Label::textColourId, C::paper);

@@ -29,9 +29,23 @@ Everything comes **in English**; press **ES** (top right) for **Spanish**.
 | *"No LUFS metering"* | Full **BS.1770 / EBU R128**: momentary, short-term, integrated, LRA, **true peak (4×)**, PLR. |
 | *"Louder always sounds better"* | **COMPARE** plays your mix without OMEGA **at the same loudness**. **Δ ONLY OMEGA** plays only what it adds. |
 | *"Sometimes too hyped, dull or too wide"* | 6 **Universes** (transparent → heavy), **Tone Compass** + one-click Balance, dynamic **Tame**, **correlation guard** on the widener. |
-| *"Not very versatile"* | Simple + **Advanced** view (12 controls), A/B, undo/redo, **reference match**, stereo → **7.1.4**, surround-file mastering. |
+| *"Not very versatile"* | Simple + **Advanced** view (SCULPT + **PRO**), A/B, undo/redo, **reference match**, **your own sound signatures**, stereo → **7.1.4**, surround-file mastering. |
+| *"So easy it's boring / no room to make it mine"* | **AUTOPILOT** makes it sound finished with zero setup — then **PRO** (the Sun, Magic, Stardust, Character) lets you build your own sound signature. |
 | *"Needs an online account"* | Offline licence. No account, no internet. |
 | *"Expensive"* | **US$49** · bundle with CONSTELLATION **US$69** · **15-day full trial**. |
+
+## ✦ New in 1.3
+
+<p align="center"><img src="docs/images/omega_pro.png" width="760" alt="OMEGA PRO"></p>
+
+- **AUTOPILOT** (on by default): keeps the input in OMEGA's sweet spot and learns the Target the first time you press play. Pick a Universe, drag the galaxy, done.
+- **☀ The Sun · warmth**: the brighter it shines, the warmer the sound (low-mid bloom, softer top, tube harmonics). At zero it's the **moon**: off.
+- **Magic · de-click**: finds clicks & pops and repairs only those milliseconds. Every fix flashes a spark on the record.
+- **✦ Stardust**: air for cymbals and hats, shimmer above 11 kHz without harshness.
+- **Character** (tube ↔ tape harmonics) and **Derumble** (subsonic clean-up).
+- **Save my signature**: your sound, ready in every project.
+- New machined knobs with big readable labels, a backlit moving-coil **TONE meter** with real ballistics, tooltips on every control, double-click resets.
+- **Automation**: grouped lanes in your DAW, every move glides (no clicks), type *+3 dB* or *50 %* in the host.
 
 **Assistants:** *Auto input* puts your mix in the sweet spot; *Match target* lands on −14 LUFS (or Apple −16, Loud −10, Club −7) with the true peak under the −1 dBTP ceiling.
 **Measured:** with every Universe the assistant landed within ±0.25 LU of −14 LUFS and the true peak stayed below −1.6 dBTP; ~4 % of one CPU core at 4× quality; 1.6 ms latency.
@@ -43,7 +57,7 @@ Everything comes **in English**; press **ES** (top right) for **Spanish**.
 1. Download **OMEGA-macOS.pkg** or **OMEGA-Windows-Setup.exe** from the **[latest release](https://github.com/drophlex/OMEGA/releases/latest)**.
 2. Double-click it and follow the installer (VST3 on Windows, VST3 + AU on Mac). If Windows says *protected your PC*: **More info → Run anyway**.
 3. Put **OMEGA** at the end of your Master.
-4. **Auto input** → pick a **Universe** → drag the **galaxy** → **Target: Streaming −14** → **Match target**.
+4. Press play (**Autopilot** sets input and loudness) → pick a **Universe** → drag the **galaxy**. Want more? **ADVANCED › PRO**.
 5. **COMPARE** to decide with your ears, not with volume.
 
 <br clear="right">
@@ -68,7 +82,9 @@ Everything comes **in English**; press **ES** (top right) for **Spanish**.
 - 📘 **Manual en español:** [PDF](manual/Omega-Manual-ES.pdf) · [inglés + español](manual/Omega-Manual-EN-ES.pdf).
 - 💳 **Precio:** **15 días completos de prueba**, luego **US$49** (paquete con CONSTELLATION **US$69**), un solo pago, hasta 2 computadoras a la vez (con DESACTIVAR pasas la licencia a otra).
 
-**Guía rápida.** OMEGA al final del Master → **Entrada auto** → elige un **Universo** → arrastra la **galaxia** → **Objetivo: Streaming −14** → **Ajustar al objetivo** → **COMPARAR**.
+**Guía rápida.** OMEGA al final del Master → dale play (el **Piloto automático** deja la entrada y el volumen listos) → elige un **Universo** → arrastra la **galaxia** → **COMPARAR**.
+
+**Nuevo en 1.3:** **Piloto automático**, **☀ el Sol** (calidez: entre más brilla, más cálido; en cero es la luna), **Magia** (quita clics y pops), **✦ Polvo estelar** (aire para platillos), **Carácter** bulbo ↔ cinta, **Anti-retumbe**, **Guardar mi firma** (tu sonido en todos tus proyectos), perillas nuevas con letras grandes, medidor de **TONO** de aguja real, ayudas al pasar el mouse y automatización agrupada y suave.
 
 ---
 

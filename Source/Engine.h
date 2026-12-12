@@ -85,6 +85,12 @@ struct Settings
     float ceilingDb = -1.0f, driveDb = 0;
     float match = 0;
     std::array<float, 10> matchDb {};                    // reference match curve (dB per octave band)
+    // PRO (1.3): restoration & polish
+    float magic = 0;                                      // 0..1 click & pop removal sensitivity
+    float stardust = 0;                                   // 0..1 cymbal air (harmonic exciter above ~7 kHz)
+    float warmth = 0;                                     // 0..1 the Sun: 0 = moon (off)
+    float derumbleHz = 0;                                 // 0 = off, 10..40 Hz subsonic clean-up
+    float character = 0;                                  // -1 tube (even) … +1 tape (odd) harmonics
 };
 
 constexpr int kMaxCh = 16;
@@ -190,6 +196,80 @@ struct LoudnessMeter
     void resetIntegrated() { const juce::SpinLock::ScopedLockType sl (histLock); hist.clear(); }
 };
 
+// ───────────────────────────── MAGIC: click & pop removal ─────────────────────────────
+// Looks ≈1 ms ahead. A moment is a click when its curvature (2nd difference) jumps far above BOTH the half
+// millisecond before it and the half millisecond after it: a click is an isolated spike, while a real
+// transient (kick, snare, hats) keeps sounding afterwards and is left alone. Only the ~1.5 ms around each
+// click is repaired, with a running median (removes the spike, keeps the music's shape); the rest is untouched.
+struct Declicker
+{
+    static constexpr int N = 2048, M = N - 1;
+    struct Ch { float x[N] {}, ah[N] {}; float x1 = 0, x2 = 0, env = 1e-4f; double sb = 0, sa = 0; long long repairUntil = -1, repairFrom = 0; float wgt = 0; };
+    std::vector<Ch> ch; int D = 48, R = 38, K = 17, G = 14, W = 29; long long pos = 0;
+    std::atomic<int> clicks { 0 };
+    long long lastCounted = -100000;
+    float med[128] {};
+
+    void prepare (double sr, int numCh)
+    {
+        ch.assign ((size_t) numCh, Ch {});
+        G = juce::jlimit (3, 120, (int) std::round (sr * 0.0003));
+        W = juce::jlimit (8, 200, (int) std::round (sr * 0.0006));
+        R = juce::jlimit (6, 300, (int) std::round (sr * 0.0008));
+        K = juce::jlimit (3, 60, (int) std::round (sr * 0.00035));
+        D = G + W + 4;
+        pos = 0; lastCounted = -100000;
+    }
+    int latency() const noexcept { return D + R; }
+
+    // in-place: output is delayed by latency(); amount 0 = transparent delay
+    void process (float* x, int n, int c, float amount, bool detect)
+    {
+        auto& s = ch[(size_t) c];
+        const float thr = 9.0f - 3.5f * amount;                     // spike vs its neighbourhood
+        const float strength = 0.75f + 0.25f * amount;
+        for (int i = 0; i < n; ++i)
+        {
+            const long long p = pos + i;
+            const float v = x[i];
+            const float h = std::abs (v - 2.0f * s.x1 + s.x2); s.x2 = s.x1; s.x1 = v;
+            s.x[(size_t) (p & M)] = v; s.ah[(size_t) (p & M)] = h;
+            s.env += (h > s.env ? 0.0004f : 0.004f) * (h - s.env);    // slow floor follower
+            const long long q = p - D;                                 // the sample being judged
+            // sliding sums: after = (q+G+1 … q+G+W), before = (q-G-W … q-G-1)
+            s.sa += (double) s.ah[(size_t) ((q + G + W) & M)] - (double) s.ah[(size_t) ((q + G) & M)];
+            s.sb += (double) s.ah[(size_t) ((q - G - 1) & M)] - (double) s.ah[(size_t) ((q - G - W - 1) & M)];
+            if (detect && amount > 0.001f && p > N)
+            {
+                const float spike = s.ah[(size_t) (q & M)];
+                const float around = (float) std::max (s.sa, s.sb) / (float) W;
+                if (spike > thr * around && spike > 3.5f * s.env && spike > 2.0e-4f)
+                {
+                    if (s.repairUntil < q - R)
+                    {
+                        s.repairFrom = q - R;
+                        if (q - lastCounted > 2 * R) { clicks.fetch_add (1, std::memory_order_relaxed); lastCounted = q; }   // one per event, all channels
+                    }
+                    s.repairUntil = std::max (s.repairUntil, q + R);
+                }
+            }
+            // output the sample D + R back; inside a repair window use a running median
+            const long long o = p - D - R;
+            float y = s.x[(size_t) (o & M)];
+            const bool in = o >= s.repairFrom && o <= s.repairUntil;
+            s.wgt += 0.35f * ((in ? strength : 0.0f) - s.wgt);
+            if (s.wgt > 0.002f)
+            {
+                int m = 0; for (int k = -K; k <= K; ++k) med[m++] = s.x[(size_t) ((o + k) & M)];
+                std::nth_element (med, med + K, med + m);
+                y += s.wgt * (med[K] - y);
+            }
+            x[i] = y;
+        }
+    }
+    void advance (int n) { pos += n; }
+};
+
 // ───────────────────────────── The OMEGA chain ─────────────────────────────
 class Engine
 {
@@ -197,10 +277,18 @@ public:
     // live analysis (read by UI)
     std::atomic<float> grBand[3] { {0}, {0}, {0} };  // dB (<=0)
     std::atomic<float> grLimit { 0 }, clipAct { 0 }, satAct { 0 }, tameAct { 0 }, punchAct { 0 }, widthNow { 1 }, corr { 1 };
+    std::atomic<float> sunAct { 0 }, dustAct { 0 };
+    Declicker declick;
 
     void prepare (double sampleRate, int maxBlock, int channels, int oversampleFactorLog2, const juce::AudioChannelSet& set)
     {
         sr = sampleRate; numCh = juce::jlimit (1, kMaxCh, channels); osLog2 = oversampleFactorLog2;
+        declick.prepare (sr, numCh);
+        for (int c = 0; c < kMaxCh; ++c) { for (auto& f : rumble[c]) f.clear(); warmLp1[c] = warmLp2[c] = 0; warmDc[c].highpass (sr, 12.0f); warmDc[c].clear(); }
+        for (int c = 0; c < kMaxCh; ++c) for (auto& f : dustHp[c]) f.clear();
+        for (int c = 0; c < kMaxCh; ++c) { sunLow[c].clear(); sunHigh[c].clear(); dustShelf[c].clear(); }
+        lastWarm = lastDust = -1;
+        effInit = false; lastInG = lastOutG = lastDrive = -1.0f; lastRumble = -1;
         lfe = -1;
         for (int c = 0; c < set.size() && c < numCh; ++c)
             if (set.getTypeOfChannel (c) == juce::AudioChannelSet::LFE) lfe = c;
@@ -242,9 +330,10 @@ public:
         const int n = buf.getNumSamples();
         const int nc = juce::jmin (numCh, buf.getNumChannels());
         if (n == 0) return;
+        // every derived amount glides (≈60 ms) so Universe changes and automation never click or zipper
+        smoothTargets (s, n);
         updateCoeffs (s);
-        const auto& U = kUniverses[juce::jlimit (0, kNumUniverses - 1, s.universe)];
-        const float a = s.amount;
+        const Eff& e = eff;
 
         // keep the dry signal (for level-matched bypass / delta)
         for (int c = 0; c < nc; ++c)
@@ -253,27 +342,47 @@ public:
             for (int i = 0; i < n; ++i) d[(size_t) ((dryPos + i) & 16383)] = x[i];
         }
 
-        // ── 1. input gain + tone EQ (+ reference match) ──
-        const float inG = dbToGain (s.inputDb);
+        // ── 0. MAGIC: click & pop removal (constant small lookahead, so latency never changes) ──
+        for (int c = 0; c < nc; ++c) declick.process (buf.getWritePointer (c), n, c, s.magic, c != lfe);
+        declick.advance (n);
+
+        // ── 1. input gain (ramped) + derumble + tone EQ + the Sun + reference match ──
+        const float inG1 = dbToGain (s.inputDb), inG0 = lastInG < 0 ? inG1 : lastInG; lastInG = inG1;
+        const bool rumbleOn = s.derumbleHz >= 10.0f;
+        const float wm = e.warm;
+        const float wLp = 1.0f - std::exp (-2.0f * kPi * 700.0f / (float) sr);
+        float sunMax = 0;
         for (int c = 0; c < nc; ++c)
         {
             float* x = buf.getWritePointer (c);
-            if (c == lfe) { juce::FloatVectorOperations::multiply (x, inG, n); continue; }
+            if (c == lfe) { for (int i = 0; i < n; ++i) x[i] *= inG0 + (inG1 - inG0) * (float) i / (float) n; continue; }
             for (int i = 0; i < n; ++i)
             {
-                float v = x[i] * inG;
+                float v = x[i] * (inG0 + (inG1 - inG0) * (float) i / (float) n);
+                if (rumbleOn) { v = rumble[c][0].process (v); v = rumble[c][1].process (v); }
                 v = eqLow[c].process (v); v = eqMid[c].process (v); v = eqHigh[c].process (v); v = eqAir[c].process (v);
+                if (wm > 0.001f)
+                {
+                    // the Sun: low-mid bloom + softer top (shelves) + even harmonics of the body (< 700 Hz)
+                    v = sunLow[c].process (v); v = sunHigh[c].process (v);
+                    warmLp1[c] += wLp * (v - warmLp1[c]); warmLp2[c] += wLp * (warmLp1[c] - warmLp2[c]);
+                    const float body = warmLp2[c], g = 1.0f + 2.5f * wm;
+                    const float soft = std::tanh (g * body) / g - body;              // gentle rounding
+                    const float even = warmDc[c].process (body * body * 1.6f);       // 2nd harmonic, DC-free
+                    const float add = wm * (0.55f * soft + 0.30f * even);
+                    sunMax = std::max (sunMax, std::abs (add));
+                    v += add;
+                }
                 if (matchOn) for (int b = 0; b < 10; ++b) v = eqMatch[c][b].process (v);
                 x[i] = v;
             }
         }
+        sunAct.store (sunMax);
 
         // ── 2. tame (dynamic de-harsh 2.5–7 kHz), punch (transient shaper), 3-band glue ──
-        const float tameAmt = sat01 (U.tame * (0.4f + 0.6f * a) + s.tame * 0.5f);
-        const float punchAmt = juce::jlimit (0.0f, 1.0f, U.punch * a + s.punch * 0.5f);
-        const float glueAmt = juce::jlimit (0.0f, 1.0f, U.glue * (0.3f + 0.7f * a) + s.glue * 0.4f);
-        const float atkC = std::exp (-1.0f / (U.attackMs * 0.001f * (float) sr));
-        const float relC = std::exp (-1.0f / (U.releaseMs * 0.001f * (float) sr));
+        const float tameAmt = e.tame, punchAmt = e.punch, glueAmt = e.glue;
+        const float atkC = std::exp (-1.0f / (e.atk * 0.001f * (float) sr));
+        const float relC = std::exp (-1.0f / (e.rel * 0.001f * (float) sr));
         const float detC = std::exp (-1.0f / (0.008f * (float) sr));
         const float pfA = std::exp (-1.0f / (0.0008f * (float) sr)), pfR = std::exp (-1.0f / (0.05f * (float) sr));
         const float psA = std::exp (-1.0f / (0.02f * (float) sr)), psR = std::exp (-1.0f / (0.2f * (float) sr));
@@ -350,7 +459,7 @@ public:
         tameAct.store (tameMax); punchAct.store (punchMax);
 
         // ── 3. stereo: width on the sides above ~120 Hz, mono bass, correlation guard ──
-        const float wAmt = juce::jlimit (-1.0f, 1.0f, U.width * a + s.width * 0.6f);
+        const float wAmt = e.width;
         float widthTarget = 1.0f + 0.4f * wAmt;
         if (nc >= 2)
         {
@@ -379,28 +488,45 @@ public:
         }
 
         // ── 4. oversampled harmonics + clipper + true-peak-aware lookahead limiter ──
-        const float harm = juce::jlimit (0.0f, 1.0f, U.harmonics * a + s.harmonics * 0.5f);
-        const float clipAmt = juce::jlimit (0.0f, 1.0f, U.clip * a + s.clip * 0.5f);
-        const float drive = dbToGain (s.driveDb);
+        const float harm = e.harm;
+        const float clipAmt = e.clip;
+        const float drive1 = dbToGain (s.driveDb), drive0 = lastDrive < 0 ? drive1 : lastDrive; lastDrive = drive1;
         const float ceiling = dbToGain (s.ceilingDb - 0.25f);              // margin for the downsampling filter
         const float clipThr = ceiling * (1.0f + (1.0f - clipAmt) * 1.2f);
         juce::dsp::AudioBlock<float> block (buf.getArrayOfWritePointers(), (size_t) nc, (size_t) n);
         auto os = oversampler->processSamplesUp (block);
         const int on = (int) os.getNumSamples();
-        float satMax = 0, clipMax = 0, grMin = 0;
-        const float k = 1.0f + 3.5f * harm;
+        float satMax = 0, clipMax = 0, grMin = 0, dustMax = 0;
+        // character: −1 tube (even, rounder) … +1 tape (odd, denser, softer top)
+        const float chr = juce::jlimit (-1.0f, 1.0f, s.character);
+        const float k = (1.0f + 3.5f * harm) * (1.0f + 0.45f * std::max (0.0f, chr));
+        const float asym = harm * (0.08f + 0.16f * std::max (0.0f, -chr)) * (1.0f - 0.85f * std::max (0.0f, chr));
+        const float dust = e.dust;
         const float limRel = std::exp (-1.0f / (0.12f * (float) osRate));
         const float limRelFast = std::exp (-1.0f / (0.035f * (float) osRate));
         for (int i = 0; i < on; ++i)
         {
             float pk = 0;
+            const float drive = drive0 + (drive1 - drive0) * (float) i / (float) on;
             for (int c = 0; c < nc; ++c)
             {
                 float v = os.getSample (c, i) * drive;
+                if (dust > 0.001f && c != lfe)
+                {
+                    // STARDUST: cymbal air — the band above ~7 kHz drives a soft exciter whose new
+                    // harmonics (only the ones above ~11 kHz survive) add shimmer without harshness
+                    const float h7 = dustHp[c][1].process (dustHp[c][0].process (v));
+                    const float ex = h7 - std::tanh (12.0f * h7) / 12.0f;                 // only the new harmonics
+                    const float air = dustHp[c][3].process (dustHp[c][2].process (ex));
+                    const float lifted = dustShelf[c].process (v);                       // + a clean air shelf
+                    const float add = (lifted - v) + 2.8f * dust * air;
+                    dustMax = std::max (dustMax, std::abs (add));
+                    v += add;
+                }
                 if (harm > 0.001f && c != lfe)
                 {
                     // tape/tube blend: asymmetric soft saturation, level-compensated
-                    const float sh = std::tanh (k * (v + 0.08f * harm * v * v)) / k;
+                    const float sh = std::tanh (k * (v + asym * v * v)) / k;
                     const float wet = 0.35f + 0.65f * harm;
                     const float y = v + wet * (sh - v);
                     satMax = std::max (satMax, std::abs (y - v));
@@ -442,15 +568,15 @@ public:
             laPos = (laPos + 1) % laLen;
         }
         oversampler->processSamplesDown (block);
-        satAct.store (satMax); clipAct.store (gainToDb (1.0f + clipMax)); grLimit.store (grMin);
+        satAct.store (satMax); clipAct.store (gainToDb (1.0f + clipMax)); grLimit.store (grMin); dustAct.store (dustMax);
 
-        // ── 5. output trim + final sample-peak safety at the ceiling ──
-        const float outG = dbToGain (s.outputDb);
+        // ── 5. output trim (ramped) + final sample-peak safety at the ceiling ──
+        const float outG1 = dbToGain (s.outputDb), outG0 = lastOutG < 0 ? outG1 : lastOutG; lastOutG = outG1;
         const float hard = dbToGain (s.ceilingDb);
         for (int c = 0; c < nc; ++c)
         {
             float* x = buf.getWritePointer (c);
-            for (int i = 0; i < n; ++i) x[i] = juce::jlimit (-hard, hard, x[i] * outG);
+            for (int i = 0; i < n; ++i) x[i] = juce::jlimit (-hard, hard, x[i] * (outG0 + (outG1 - outG0) * (float) i / (float) n));
         }
         dryPos = (dryPos + n) & 16383;
     }
@@ -470,14 +596,57 @@ public:
 private:
     void updateLatency()
     {
-        latency = (int) std::round (oversampler->getLatencyInSamples() + (double) laLen / (double) (1 << osLog2));
+        latency = declick.latency() + (int) std::round (oversampler->getLatencyInSamples() + (double) laLen / (double) (1 << osLog2));
+    }
+
+    // effective amounts (Universe × OMEGA amount + user offsets), smoothed between blocks
+    struct Eff { float low, mid, high, air, tame, punch, glue, atk, rel, width, harm, clip, warm, dust; };
+    Eff eff {}; bool effInit = false;
+    float lastInG = -1, lastOutG = -1, lastDrive = -1;
+
+    void smoothTargets (const Settings& s, int n)
+    {
+        const auto& U = kUniverses[juce::jlimit (0, kNumUniverses - 1, s.universe)];
+        const float a = s.amount;
+        Eff t;
+        t.low = U.low * a + s.low; t.mid = U.mid * a + s.mid; t.high = U.high * a + s.high; t.air = U.air * a + s.air;
+        t.tame  = sat01 (U.tame * (0.4f + 0.6f * a) + s.tame * 0.5f);
+        t.punch = juce::jlimit (0.0f, 1.0f, U.punch * a + s.punch * 0.5f);
+        t.glue  = juce::jlimit (0.0f, 1.0f, U.glue * (0.3f + 0.7f * a) + s.glue * 0.4f);
+        t.atk = U.attackMs; t.rel = U.releaseMs;
+        t.width = juce::jlimit (-1.0f, 1.0f, U.width * a + s.width * 0.6f);
+        t.harm  = juce::jlimit (0.0f, 1.0f, U.harmonics * a + s.harmonics * 0.5f);
+        t.clip  = juce::jlimit (0.0f, 1.0f, U.clip * a + s.clip * 0.5f);
+        t.warm  = sat01 (s.warmth); t.dust = sat01 (s.stardust);
+        if (! effInit) { eff = t; effInit = true; return; }
+        const float k = 1.0f - std::exp (-(float) n / (0.06f * (float) sr));
+        float* d = &eff.low; const float* src = &t.low;
+        for (int i = 0; i < (int) (sizeof (Eff) / sizeof (float)); ++i) d[i] += k * (src[i] - d[i]);
     }
 
     void updateCoeffs (const Settings& s)
     {
-        const auto& U = kUniverses[juce::jlimit (0, kNumUniverses - 1, s.universe)];
-        const float a = s.amount;
-        const float low = U.low * a + s.low, mid = U.mid * a + s.mid, high = U.high * a + s.high, air = U.air * a + s.air;
+        const float low = eff.low, mid = eff.mid, high = eff.high, air = eff.air;
+        // the Sun's shelves follow its brightness
+        if (force || std::abs (eff.warm - lastWarm) > 0.004f)
+        {
+            for (int c = 0; c < numCh; ++c) { sunLow[c].lowShelf (sr, 240.0f, 3.0f * eff.warm, 0.7f); sunHigh[c].highShelf (sr, 7500.0f, -1.8f * eff.warm, 0.7f); }
+            lastWarm = eff.warm;
+        }
+        if (force || std::abs (s.derumbleHz - lastRumble) > 0.25f)
+        {
+            const float f = juce::jmax (10.0f, s.derumbleHz);
+            for (int c = 0; c < numCh; ++c) { rumble[c][0].highpass (sr, f, 0.54f); rumble[c][1].highpass (sr, f, 1.31f); }   // 4th-order Butterworth
+            lastRumble = s.derumbleHz;
+        }
+        if (force || std::abs (eff.dust - lastDust) > 0.004f)
+        {
+            for (int c = 0; c < numCh; ++c) dustShelf[c].highShelf (osRate, 10000.0f, 4.5f * eff.dust, 0.9f);
+            lastDust = eff.dust;
+        }
+        if (force)
+            for (int c = 0; c < numCh; ++c)
+            { dustHp[c][0].highpass (osRate, 7000.0f); dustHp[c][1].highpass (osRate, 7000.0f); dustHp[c][2].highpass (osRate, 11000.0f); dustHp[c][3].highpass (osRate, 11000.0f); }
         const bool changed = force || std::abs (low - last.low) > 0.01f || std::abs (mid - last.mid) > 0.01f || std::abs (high - last.high) > 0.01f
                           || std::abs (air - last.air) > 0.01f;
         if (changed)
@@ -510,6 +679,9 @@ private:
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
     Biquad eqLow[kMaxCh], eqMid[kMaxCh], eqHigh[kMaxCh], eqAir[kMaxCh], eqMatch[kMaxCh][10], subHp[kMaxCh], tameEq[kMaxCh], dcBlock[kMaxCh];
     Biquad tameDet, sideHp[2];
+    Biquad rumble[kMaxCh][2], sunLow[kMaxCh], sunHigh[kMaxCh], warmDc[kMaxCh], dustHp[kMaxCh][4];
+    float warmLp1[kMaxCh] {}, warmLp2[kMaxCh] {}, lastWarm = -1, lastRumble = -1, lastDust = -1;
+    Biquad dustShelf[kMaxCh];
     LR4 xo1[kMaxCh], xo2[kMaxCh], ap[kMaxCh];
     float bandEnv[3] {}, bandGr[3] {};
     float tameEnv = 0, broadDet = 0, tameGrDb = 0, tameApplied = 0;

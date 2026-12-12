@@ -46,7 +46,7 @@ EN = {
 """},
 {"title": "Quick start (60 seconds)", "html": """
 <img class="shot" src="{{omega_main.png}}"><div class="cap">The main window (simple view), Universe <b>Quasar</b> at 70 %.</div>
-<ol><li><b>Auto input</b> (left): press it and play the loudest part of the song for a few seconds. OMEGA sets the input so your mix sits in the green sweet spot.</li>
+<ol><li><b>Autopilot</b> (left, green, on by default): just press play. OMEGA puts your mix in its sweet spot and, the first time, learns the Target loudness by itself. (With Autopilot off, press <b>Auto input</b> on the loudest part.)</li>
 <li><b>Universe</b> (top): pick a character — start with <b>Nebula</b> (warm glue) or <b>Quasar</b> (bright, modern).</li>
 <li><b>The galaxy</b>: drag it up or down to set how much OMEGA works (Shift = fine). Double-click = 50 %.</li>
 <li><b>Target</b> (right): <b>Streaming −14</b> for Spotify, YouTube, Tidal, Amazon and DistroKid. Press <b>Match target</b> and play the loudest part: OMEGA raises the loudness until it lands on the target, keeping the true peak under the ceiling.</li>
@@ -146,9 +146,23 @@ EN = {
 <tr><td><b>Ref. match</b></td><td>0 … 1</td><td>How much of the reference song's tone to apply (see next page).</td></tr>
 <tr><td><b>Quality</b></td><td>2× · 4× · 8×</td><td>Oversampling of harmonics, clipper and limiter. 4× is the default; 8× for the final export if you like.</td></tr></table>
 """},
+{"title": "PRO: restore & polish", "html": """
+<img class="shot" style="width:54%;display:block;margin:0 auto" src="{{omega_pro.png}}"><div class="cap">ADVANCED › <b>PRO</b>: the Sun, Magic, Stardust, Character, Derumble and your signatures.</div>
+<p>OMEGA already sounds finished with a Universe and the galaxy. PRO is where you make it <b>yours</b>.</p>
+<table><tr><th style="width:22%">Control</th><th style="width:16%">Range</th><th>What it does</th></tr>
+<tr><td><b>☀ Sun · warmth</b></td><td>moon · 0 – 100 %</td><td>Drag the sun up: the brighter it shines, the warmer the sound (low-mid bloom, a softer top and tube-style even harmonics of the body). At zero it turns into the <b>moon</b>: off. The readout shows the colour temperature, from 6500 K to 2400 K.</td></tr>
+<tr><td><b>Magic · de-click</b></td><td>off · 0 – 100 %</td><td>Finds clicks and pops (vinyl rips, edits, digital glitches) and repairs only those 1.5 ms around each one. Kicks, snares and hats are left alone. Each repair flashes a spark on the record and is counted.</td></tr>
+<tr><td><b>✦ Stardust</b></td><td>0 – 100 %</td><td>Air for cymbals and hats: a clean air shelf plus new harmonics above 11 kHz from the band above 7 kHz. Shimmer without harshness (Tame still watches).</td></tr>
+<tr><td><b>Character</b></td><td>tube −100 … +100 tape</td><td>Colour of the Harmonics stage: <b>tube</b> = even, round, warm; <b>tape</b> = odd, denser, softer top.</td></tr>
+<tr><td><b>Derumble</b></td><td>off · 10 – 40 Hz</td><td>4th-order subsonic filter: rumble, stand thumps and DC that eat headroom.</td></tr></table>
+<h3>Your sound signature</h3>
+<p><b>Save my signature…</b> stores the Universe, the amount and every control of SCULPT and PRO under a name. <b>My signatures</b> recalls it in any project, any DAW. A one-click start that already sounds like you.</p>
+<h3>Automation</h3>
+<p>Every control is automatable and grouped in your DAW (1 OMEGA · 2 Tone · 3 Dynamics · 4 Colour & Space · 5 PRO · 6 Output · 7 Monitor). Every move glides (≈ 60 ms), so automating a Universe change, the Sun or the output never clicks. You can type values in the host: <i>+3 dB</i>, <i>50 %</i>, <i>off</i>. Double-click any knob to reset it; hover to read what it does.</p>
+"""},
 {"title": "Tone Compass and reference match", "html": """
 <h3>Tone Compass</h3>
-<p>OMEGA measures the long-term balance of your output from the lows to the highs (octave bands 63 Hz – 8 kHz). Most finished commercial mixes fall in the green "balanced" zone. If the needle sits on <b>bright</b> or <b>dark</b>, press <b>Balance it</b>: OMEGA adjusts High and Low for you. It is a guide — trust your ears and your genre.</p>
+<p>The <b>TONE meter</b> is a backlit moving-coil meter with real ballistics. It measures the long-term balance of your output from the lows to the highs (octave bands 63 Hz – 8 kHz, in dB per octave). Most finished commercial mixes sit in the middle with the lamp <b>green</b>; the red zones at both ends mean too dark or too bright. If the needle sits on <b>bright</b> or <b>dark</b>, press <b>Balance it</b>: OMEGA adjusts High and Low for you. It is a guide — trust your ears and your genre.</p>
 <h3>Reference match</h3>
 <ol><li>In ADVANCED press <b>Load reference…</b> or simply <b>drop a song</b> (WAV, AIFF, FLAC, MP3) on the window.</li>
 <li>OMEGA analyses its tone and loudness; its curve appears as a gold dashed line on the horizon.</li>
@@ -234,7 +248,7 @@ ES = {
 """},
 {"title": "Inicio rápido (60 segundos)", "html": """
 <img class="shot" src="{{omega_main.png}}"><div class="cap">La ventana principal (vista simple), Universo <b>Cuásar</b> al 70 %.</div>
-<ol><li><b>Entrada auto</b> (izquierda): presiónalo y reproduce la parte más fuerte de la canción unos segundos. OMEGA ajusta la entrada para que tu mezcla quede en la zona verde.</li>
+<ol><li><b>Piloto automático</b> (izquierda, verde, encendido de fábrica): solo dale play. OMEGA deja tu mezcla en su zona ideal y, la primera vez, aprende solo el volumen del Objetivo. (Con el piloto apagado, presiona <b>Entrada auto</b> en la parte más fuerte.)</li>
 <li><b>Universo</b> (arriba): elige un carácter; empieza con <b>Nebulosa</b> (pegamento cálido) o <b>Cuásar</b> (brillante, moderno).</li>
 <li><b>La galaxia</b>: arrástrala arriba o abajo para la intensidad de OMEGA (Shift = fino). Doble clic = 50 %.</li>
 <li><b>Objetivo</b> (derecha): <b>Streaming −14</b> para Spotify, YouTube, Tidal, Amazon y DistroKid. Presiona <b>Ajustar al objetivo</b> y reproduce la parte más fuerte: OMEGA sube el volumen hasta llegar al objetivo, con el pico real siempre bajo el techo.</li>
@@ -334,9 +348,23 @@ ES = {
 <tr><td><b>Igualar ref.</b></td><td>0 … 1</td><td>Cuánto del tono de la canción de referencia aplicar (página siguiente).</td></tr>
 <tr><td><b>Calidad</b></td><td>2× · 4× · 8×</td><td>Sobremuestreo de armónicos, clipper y limitador. 4× por defecto; 8× para la exportación final si quieres.</td></tr></table>
 """},
+{"title": "PRO: restaurar y pulir", "html": """
+<img class="shot" style="width:54%;display:block;margin:0 auto" src="{{omega_pro.png}}"><div class="cap">AVANZADO › <b>PRO</b>: el Sol, Magia, Polvo estelar, Carácter, Anti-retumbe y tus firmas.</div>
+<p>OMEGA ya suena terminado con un Universo y la galaxia. PRO es donde lo haces <b>tuyo</b>.</p>
+<table><tr><th style="width:22%">Control</th><th style="width:16%">Rango</th><th>Qué hace</th></tr>
+<tr><td><b>☀ Sol · calidez</b></td><td>luna · 0 – 100 %</td><td>Arrastra el sol hacia arriba: entre más brilla, más cálido el sonido (cuerpo en medios-graves, agudos más suaves y armónicos pares de bulbo). En cero se vuelve la <b>luna</b>: apagado. La lectura muestra la temperatura de color, de 6500 K a 2400 K.</td></tr>
+<tr><td><b>Magia · quita clics</b></td><td>apagado · 0 – 100 %</td><td>Encuentra clics y pops (vinil, cortes de edición, fallas digitales) y repara solo los 1.5 ms alrededor de cada uno. Bombos, tarolas y hi-hats no se tocan. Cada reparación hace brillar una chispa en el disco y se cuenta.</td></tr>
+<tr><td><b>✦ Polvo estelar</b></td><td>0 – 100 %</td><td>Aire para platillos y hi-hats: un realce de aire limpio más armónicos nuevos arriba de 11 kHz a partir de la banda de 7 kHz. Brillo sin aspereza (Domar sigue vigilando).</td></tr>
+<tr><td><b>Carácter</b></td><td>bulbo −100 … +100 cinta</td><td>Color de la etapa de Armónicos: <b>bulbo</b> = pares, redondo, cálido; <b>cinta</b> = impares, más denso, agudos suaves.</td></tr>
+<tr><td><b>Anti-retumbe</b></td><td>apagado · 10 – 40 Hz</td><td>Filtro subsónico de 4º orden: retumbe, golpes de pedestal y DC que se comen el headroom.</td></tr></table>
+<h3>Tu firma de sonido</h3>
+<p><b>Guardar mi firma…</b> guarda el Universo, la intensidad y cada control de ESCULPIR y PRO con un nombre. <b>Mis firmas</b> la recupera en cualquier proyecto y cualquier DAW. Un inicio de un clic que ya suena a ti.</p>
+<h3>Automatización</h3>
+<p>Cada control se automatiza y aparece agrupado en tu DAW (1 OMEGA · 2 Tone · 3 Dynamics · 4 Colour & Space · 5 PRO · 6 Output · 7 Monitor). Cada movimiento se desliza (≈ 60 ms), así que automatizar un cambio de Universo, el Sol o la salida nunca truena. Puedes escribir valores en el DAW: <i>+3 dB</i>, <i>50 %</i>, <i>off</i>. Doble clic en cualquier perilla la reinicia; al pasar el mouse te explica qué hace.</p>
+"""},
 {"title": "Brújula tonal e igualar referencia", "html": """
 <h3>Brújula tonal</h3>
-<p>OMEGA mide el balance a largo plazo de tu salida, de graves a agudos (bandas de octava de 63 Hz a 8 kHz). La mayoría de las mezclas comerciales terminadas caen en la zona verde "equilibrado". Si la aguja queda en <b>brillante</b> u <b>oscuro</b>, presiona <b>Equilibrar</b>: OMEGA ajusta Agudos y Graves por ti. Es una guía: confía en tus oídos y en tu género.</p>
+<p>El <b>medidor de TONO</b> es un medidor de aguja retroiluminado con balística real. Mide el balance a largo plazo de tu salida, de graves a agudos (bandas de octava de 63 Hz a 8 kHz, en dB por octava). La mayoría de las mezclas comerciales terminadas quedan al centro con la luz <b>verde</b>; las zonas rojas de los extremos indican demasiado oscuro o brillante. Si la aguja queda en <b>brillante</b> u <b>oscuro</b>, presiona <b>Equilibrar</b>: OMEGA ajusta Agudos y Graves por ti. Es una guía: confía en tus oídos y en tu género.</p>
 <h3>Igualar referencia</h3>
 <ol><li>En AVANZADO presiona <b>Cargar referencia…</b> o simplemente <b>suelta una canción</b> (WAV, AIFF, FLAC, MP3) en la ventana.</li>
 <li>OMEGA analiza su tono y volumen; su curva aparece como línea dorada punteada en el horizonte.</li>

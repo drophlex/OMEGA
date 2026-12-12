@@ -11,47 +11,99 @@ using namespace om;
 juce::AudioProcessorValueTreeState::ParameterLayout OmegaProcessor::layout()
 {
     using namespace juce;
-    std::vector<std::unique_ptr<RangedAudioParameter>> v;
-    auto fl = [&] (const char* id, const char* name, float lo, float hi, float def, const char* label = "", float skew = 1.0f)
+    // Every parameter has a readable name, a unit, a host text box that understands what you type
+    // ("+3", "50 %", "off") and a group, so the automation lanes in the DAW read like the panel.
+    enum class Fmt { db, pct, bip, hz, dbtp, plain };
+    using Vec = std::vector<std::unique_ptr<RangedAudioParameter>>;
+    auto fl = [] (Vec& v, const char* id, const char* name, float lo, float hi, float def, Fmt f, int ver = 1, float centre = 0.0f)
     {
-        NormalisableRange<float> r (lo, hi, 0.0001f); r.setSkewForCentre (skew == 1.0f ? (lo + hi) * 0.5f : skew);
-        if (skew == 1.0f) r = NormalisableRange<float> (lo, hi, 0.0001f);
-        const String lab (label);
-        const int dec = lab == "dBTP" ? 1 : (lab == "Hz" ? 0 : (hi - lo <= 2.0f ? 2 : 1));
-        auto str = [lab, dec, id] (float val, int) -> String
+        NormalisableRange<float> r (lo, hi, 0.0001f);
+        if (centre > 0.0f) r.setSkewForCentre (centre);
+        const String sid (id);
+        auto str = [f, sid] (float val, int) -> String
         {
-            if (String (id) == "amount") return String (roundToInt (val * 100.0f)) + "%";
-            if (String (id) == "bassmono" && val < 20.0f) return "off";
-            return String (val, dec) + (lab.isNotEmpty() ? " " + lab : String());
+            switch (f)
+            {
+                case Fmt::pct:  return String (roundToInt (val * 100.0f)) + " %";
+                case Fmt::bip:  { const int p = roundToInt (val * 100.0f); return (p > 0 ? "+" : "") + String (p) + " %"; }
+                case Fmt::hz:   return val < (sid == "derumble" ? 10.0f : 20.0f) ? String ("off") : String (roundToInt (val)) + " Hz";
+                case Fmt::dbtp: return String (val, 1) + " dBTP";
+                case Fmt::db:   return (val > 0.05f ? "+" : "") + String (val, 1) + " dB";
+                case Fmt::plain: default: return String (val, 2);
+            }
         };
-        v.push_back (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, r, def,
-                        AudioParameterFloatAttributes().withLabel (label).withStringFromValueFunction (str)));
+        auto parse = [f] (const String& t) -> float
+        {
+            const auto s = t.trim().toLowerCase();
+            if (s.startsWith ("off")) return 0.0f;
+            const float x = s.retainCharacters ("+-.0123456789").getFloatValue();
+            return (f == Fmt::pct || f == Fmt::bip) ? x / 100.0f : x;
+        };
+        const char* unit = f == Fmt::db ? "dB" : f == Fmt::dbtp ? "dBTP" : f == Fmt::hz ? "Hz" : f == Fmt::pct || f == Fmt::bip ? "%" : "";
+        v.push_back (std::make_unique<AudioParameterFloat> (ParameterID { id, ver }, name, r, def,
+                        AudioParameterFloatAttributes().withLabel (unit).withStringFromValueFunction (str).withValueFromStringFunction (parse)));
     };
-    fl ("amount", "Omega", 0.0f, 1.0f, 0.5f);
-    StringArray uni; for (auto& u : kUniverses) uni.add (u.en);
-    v.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "universe", 1 }, "Universe", uni, 0));
-    fl ("input", "Input", -24.0f, 24.0f, 0.0f, "dB");
-    fl ("output", "Output", -24.0f, 12.0f, 0.0f, "dB");
-    fl ("low", "Low", -6.0f, 6.0f, 0.0f, "dB");
-    fl ("mid", "Mid", -6.0f, 6.0f, 0.0f, "dB");
-    fl ("high", "High", -6.0f, 6.0f, 0.0f, "dB");
-    fl ("air", "Air", -6.0f, 6.0f, 0.0f, "dB");
-    for (auto* id : { "tame", "punch", "glue", "harmonics", "width", "clip" })
+    auto group = [] (const char* id, const char* name, Vec v)
     {
-        String nm (id); nm = nm.substring (0, 1).toUpperCase() + nm.substring (1);
-        fl (id, nm.toRawUTF8(), -1.0f, 1.0f, 0.0f);
+        auto g = std::make_unique<AudioProcessorParameterGroup> (id, name, " | ");
+        for (auto& p : v) g->addChild (std::move (p));
+        return g;
+    };
+    AudioProcessorValueTreeState::ParameterLayout L;
+
+    Vec m;
+    fl (m, "amount", "OMEGA amount", 0.0f, 1.0f, 0.5f, Fmt::pct);
+    StringArray uni; for (auto& u : kUniverses) uni.add (u.en);
+    m.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "universe", 1 }, "Universe", uni, 0));
+    fl (m, "input", "Input", -24.0f, 24.0f, 0.0f, Fmt::db);
+    m.push_back (std::make_unique<AudioParameterBool> (ParameterID { "autopilot", 2 }, "Autopilot", true));
+    L.add (group ("main", "1 OMEGA", std::move (m)));
+
+    Vec t;
+    fl (t, "low", "Tone Low", -6.0f, 6.0f, 0.0f, Fmt::db);
+    fl (t, "mid", "Tone Mid", -6.0f, 6.0f, 0.0f, Fmt::db);
+    fl (t, "high", "Tone High", -6.0f, 6.0f, 0.0f, Fmt::db);
+    fl (t, "air", "Tone Air", -6.0f, 6.0f, 0.0f, Fmt::db);
+    L.add (group ("tone", "2 Tone", std::move (t)));
+
+    Vec d;
+    for (auto* id : { "tame", "punch", "glue", "clip" })
+    {
+        String nm (id); nm = "Dyn " + nm.substring (0, 1).toUpperCase() + nm.substring (1);
+        fl (d, id, nm.toRawUTF8(), -1.0f, 1.0f, 0.0f, Fmt::bip);
     }
-    fl ("bassmono", "Bass Mono", 0.0f, 300.0f, 0.0f, "Hz");
-    fl ("ceiling", "Ceiling", -3.0f, 0.0f, -1.0f, "dBTP");
-    fl ("drive", "Loudness", 0.0f, 18.0f, 0.0f, "dB");
-    v.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "target", 1 }, "Target",
+    L.add (group ("dyn", "3 Dynamics", std::move (d)));
+
+    Vec c;
+    fl (c, "harmonics", "Colour Harmonics", -1.0f, 1.0f, 0.0f, Fmt::bip);
+    fl (c, "width", "Space Width", -1.0f, 1.0f, 0.0f, Fmt::bip);
+    fl (c, "bassmono", "Space Bass Mono", 0.0f, 300.0f, 0.0f, Fmt::hz);
+    fl (c, "match", "Reference Match", 0.0f, 1.0f, 0.0f, Fmt::pct);
+    L.add (group ("colour", "4 Colour & Space", std::move (c)));
+
+    Vec pr;
+    fl (pr, "warmth", "PRO Sun (warmth)", 0.0f, 1.0f, 0.0f, Fmt::pct, 2);
+    fl (pr, "magic", "PRO Magic (de-click)", 0.0f, 1.0f, 0.0f, Fmt::pct, 2);
+    fl (pr, "stardust", "PRO Stardust (cymbal air)", 0.0f, 1.0f, 0.0f, Fmt::pct, 2);
+    fl (pr, "character", "PRO Character (tube-tape)", -1.0f, 1.0f, 0.0f, Fmt::bip, 2);
+    fl (pr, "derumble", "PRO Derumble", 0.0f, 40.0f, 0.0f, Fmt::hz, 2);
+    L.add (group ("pro", "5 PRO", std::move (pr)));
+
+    Vec o;
+    fl (o, "drive", "Loudness", 0.0f, 18.0f, 0.0f, Fmt::db);
+    fl (o, "ceiling", "Ceiling", -3.0f, 0.0f, -1.0f, Fmt::dbtp);
+    fl (o, "output", "Output", -24.0f, 12.0f, 0.0f, Fmt::db);
+    o.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "target", 1 }, "Target",
                     StringArray { "Off", "Streaming -14", "Apple Music -16", "Loud -10", "Club -7" }, 1));
-    fl ("match", "Reference Match", 0.0f, 1.0f, 0.0f);
-    v.push_back (std::make_unique<AudioParameterBool> (ParameterID { "compare", 1 }, "Compare (level-matched)", false));
-    v.push_back (std::make_unique<AudioParameterBool> (ParameterID { "delta", 1 }, "Delta", false));
-    v.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "quality", 1 }, "Quality", StringArray { "2x", "4x", "8x" }, 1,
+    L.add (group ("out", "6 Output", std::move (o)));
+
+    Vec mon;
+    mon.push_back (std::make_unique<AudioParameterBool> (ParameterID { "compare", 1 }, "Compare (level-matched)", false));
+    mon.push_back (std::make_unique<AudioParameterBool> (ParameterID { "delta", 1 }, "Delta (only OMEGA)", false));
+    mon.push_back (std::make_unique<AudioParameterChoice> (ParameterID { "quality", 1 }, "Quality", StringArray { "2x", "4x", "8x" }, 1,
                     AudioParameterChoiceAttributes().withAutomatable (false)));
-    return { v.begin(), v.end() };
+    L.add (group ("mon", "7 Monitor", std::move (mon)));
+    return L;
 }
 
 float OmegaProcessor::targetLufs (int idx)
@@ -110,7 +162,9 @@ void OmegaProcessor::fillSettings (Settings& s)
 {
     s.universe = (int) P ("universe")->load();
     s.amount = P ("amount")->load();
-    s.inputDb = P ("input")->load(); s.outputDb = P ("output")->load();
+    s.inputDb = P ("input")->load() + (P ("autopilot")->load() > 0.5f ? autoGainDb.load() : 0.0f); s.outputDb = P ("output")->load();
+    s.magic = P ("magic")->load(); s.stardust = P ("stardust")->load(); s.warmth = P ("warmth")->load();
+    s.derumbleHz = P ("derumble")->load(); s.character = P ("character")->load();
     s.low = P ("low")->load(); s.mid = P ("mid")->load(); s.high = P ("high")->load(); s.air = P ("air")->load();
     s.tame = P ("tame")->load(); s.punch = P ("punch")->load(); s.glue = P ("glue")->load();
     s.harmonics = P ("harmonics")->load(); s.width = P ("width")->load(); s.clip = P ("clip")->load();
@@ -258,7 +312,11 @@ void OmegaProcessor::balanceTone()
     setP ("low",  juce::jlimit (-6.0f, 6.0f, P ("low")->load()  + juce::jlimit (-2.0f, 2.0f, delta * 0.8f)));
 }
 
-void OmegaProcessor::startAutoInput() { autoInputLeft = 6.0f; autoInputMax = -100.0f; }
+void OmegaProcessor::startAutoInput()
+{
+    if (P ("autopilot")->load() > 0.5f) { autoPeak = -100.0f; snapLeft = 3.5f; autoSnap = true; return; }    // autopilot: just re-learn now
+    autoInputLeft = 6.0f; autoInputMax = -100.0f;
+}
 void OmegaProcessor::startLoudnessMatch() { loudLeft = 24.0f; loudWindowMax = -100.0f; loudStable = 0; }
 
 void OmegaProcessor::timerCallback()
@@ -273,6 +331,29 @@ void OmegaProcessor::timerCallback()
     if (inST > -60 && outST > -60) matchGainDb = matchGainDb.load() + 0.05f * ((outST - inST) - matchGainDb.load());
 
     auto setP = [this] (const char* id, float v) { if (auto* p = apvts.getParameter (id)) { p->beginChangeGesture(); p->setValueNotifyingHost (p->convertTo0to1 (v)); p->endChangeGesture(); } };
+
+    // ── AUTOPILOT: keeps the mix in OMEGA's sweet spot by itself (no knob to touch) ──
+    // It listens to the loud parts (a slowly-falling peak of the short-term loudness), so it never rides the
+    // music's own dynamics: verses stay softer than choruses. The first time you press play it also learns
+    // the Target loudness once, so a new instance sounds finished in seconds.
+    if (P ("autopilot")->load() > 0.5f)
+    {
+        const float rawST = meterIn.shortTerm.load();
+        if (playing.load() && rawST > -50.0f)
+        {
+            autoPeak = std::max (rawST, autoPeak - 0.35f * dt);           // falls 0.35 dB/s between loud parts
+            const float want = juce::jlimit (-24.0f, 24.0f, -16.5f - autoPeak);
+            const float cur = autoGainDb.load();
+            const float step = snapLeft > 0 ? 99.0f : 1.2f * dt;           // first seconds: snap; then ≤ 1.2 dB/s (inaudible)
+            if (std::abs (want - cur) > 0.75f || snapLeft > 0) autoGainDb = cur + juce::jlimit (-step, step, want - cur);
+            if (snapLeft > 0) { snapLeft -= dt; autoSnap = snapLeft > 0; }
+            if (! autoLoudDone && (int) P ("target")->load() > 0 && P ("drive")->load() < 0.01f)
+            {
+                autoPlaySec += dt;
+                if (autoPlaySec > 4.0f) { autoLoudDone = true; startLoudnessMatch(); }
+            }
+        }
+    }
     if (autoInputLeft > 0 && playing.load())
     {
         autoInputMax = std::max (autoInputMax, meterIn.momentary.load());
@@ -410,6 +491,8 @@ void OmegaProcessor::getStateInformation (juce::MemoryBlock& dest)
     st.setProperty ("refName", refName, nullptr); st.setProperty ("refLufs", refLufs, nullptr); st.setProperty ("hasRef", hasRef, nullptr);
     juce::String rb; for (auto v : refBands) rb << juce::String (v, 2) << ";";
     st.setProperty ("refBands", rb, nullptr);
+    st.setProperty ("autoGain", autoGainDb.load(), nullptr); st.setProperty ("autoLoudDone", autoLoudDone, nullptr);
+    st.setProperty ("signature", currentSignature, nullptr);
     if (auto xml = st.createXml()) copyXmlToBinary (*xml, dest);
 }
 
@@ -424,7 +507,61 @@ void OmegaProcessor::setStateInformation (const void* data, int size)
     refName = st.getProperty ("refName", "").toString(); refLufs = (float) st.getProperty ("refLufs", -100.0f);
     auto parts = juce::StringArray::fromTokens (st.getProperty ("refBands", "").toString(), ";", "");
     for (int b = 0; b < 10 && b < parts.size(); ++b) refBands[(size_t) b] = parts[b].getFloatValue();
+    if (st.hasProperty ("autoGain")) { autoGainDb = (float) st.getProperty ("autoGain", 0.0f); snapLeft = 0; autoSnap = false; }
+    autoLoudDone = (bool) st.getProperty ("autoLoudDone", false);
+    currentSignature = st.getProperty ("signature", "").toString();
+    // sessions saved before 1.3 had no autopilot: keep them sounding exactly as they were
+    if (! st.hasProperty ("autoGain"))
+        for (int i = 0; i < st.getNumChildren(); ++i)
+            if (st.getChild (i).getProperty ("id").toString() == "autopilot") st.getChild (i).setProperty ("value", 0.0f, nullptr);
+    if (! hasAutopilotChild (st)) { auto c = juce::ValueTree ("PARAM"); c.setProperty ("id", "autopilot", nullptr); c.setProperty ("value", 0.0f, nullptr); st.appendChild (c, nullptr); }
     apvts.replaceState (st);
+}
+
+bool OmegaProcessor::hasAutopilotChild (const juce::ValueTree& st)
+{
+    for (int i = 0; i < st.getNumChildren(); ++i) if (st.getChild (i).getProperty ("id").toString() == "autopilot") return true;
+    return false;
+}
+
+// ───────────────────────────── signatures (your own sound, across projects) ─────────────────────────────
+namespace { const char* kSigParams[] = { "universe", "amount", "low", "mid", "high", "air", "tame", "punch", "glue", "clip",
+                                         "harmonics", "width", "bassmono", "warmth", "magic", "stardust", "character", "derumble", "ceiling", "target" }; }
+
+juce::File OmegaProcessor::signatureFolder()
+{
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
+             .getChildFile ("Polaris Sound Lab").getChildFile ("Omega").getChildFile ("Signatures");
+}
+
+juce::Array<juce::File> OmegaProcessor::listSignatures() const
+{
+    auto a = signatureFolder().findChildFiles (juce::File::findFiles, false, "*.omegasig");
+    std::sort (a.begin(), a.end(), [] (const juce::File& x, const juce::File& y) { return x.getFileName().compareIgnoreCase (y.getFileName()) < 0; });
+    return a;
+}
+
+bool OmegaProcessor::saveSignature (const juce::String& name)
+{
+    const auto clean = juce::File::createLegalFileName (name.trim());
+    if (clean.isEmpty()) return false;
+    signatureFolder().createDirectory();
+    juce::XmlElement x ("OMEGA_SIGNATURE"); x.setAttribute ("name", name.trim()); x.setAttribute ("version", 2);
+    for (auto* id : kSigParams) if (auto* p = apvts.getParameter (id)) x.setAttribute (id, (double) p->getValue());
+    if (! x.writeTo (signatureFolder().getChildFile (clean + ".omegasig"))) return false;
+    currentSignature = name.trim();
+    return true;
+}
+
+bool OmegaProcessor::loadSignature (const juce::File& f)
+{
+    std::unique_ptr<juce::XmlElement> x (juce::XmlDocument::parse (f));
+    if (x == nullptr || ! x->hasTagName ("OMEGA_SIGNATURE")) return false;
+    for (auto* id : kSigParams)
+        if (auto* p = apvts.getParameter (id))
+            if (x->hasAttribute (id)) { p->beginChangeGesture(); p->setValueNotifyingHost ((float) x->getDoubleAttribute (id)); p->endChangeGesture(); }
+    currentSignature = x->getStringAttribute ("name", f.getFileNameWithoutExtension());
+    return true;
 }
 
 // ───────────────────────────── licence (15-day trial, offline RSA key) ─────────────────────────────

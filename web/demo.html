@@ -319,9 +319,10 @@ let target = 'off', mode = 'on', matchOn = true;
 const DET = [
   ['low', 'Low', 'Graves', -6, 6, 0.1, 'dB'], ['mid', 'Mid', 'Medios', -6, 6, 0.1, 'dB'], ['high', 'High', 'Agudos', -6, 6, 0.1, 'dB'], ['air', 'Air', 'Aire', -6, 6, 0.1, 'dB'],
   ['tame', 'Tame', 'Suavizar', -1, 1, 0.01, ''], ['punch', 'Punch', 'Golpe', -1, 1, 0.01, ''], ['glue', 'Glue', 'Pegamento', -1, 1, 0.01, ''], ['harmonics', 'Harmonics', 'Armónicos', -1, 1, 0.01, ''],
-  ['width', 'Width', 'Ancho', -1, 1, 0.01, ''], ['clip', 'Clip', 'Clip', -1, 1, 0.01, ''], ['bassMonoHz', 'Bass mono', 'Bajo mono', 0, 300, 1, 'Hz']
+  ['width', 'Width', 'Ancho', -1, 1, 0.01, ''], ['clip', 'Clip', 'Clip', -1, 1, 0.01, ''], ['bassMonoHz', 'Bass mono', 'Bajo mono', 0, 300, 1, 'Hz'],
+  ['warmth', '☀ Sun · warmth', '☀ Sol · calidez', 0, 1, 0.01, 'sun'], ['stardust', '✦ Stardust', '✦ Polvo estelar', 0, 1, 0.01, '%'], ['character', 'Tube ↔ Tape', 'Bulbo ↔ Cinta', -1, 1, 0.01, '']
 ];
-const fmt = (v, u) => u === 'Hz' ? (v < 20 ? 'off' : Math.round(v) + ' Hz') : u === 'dB' ? (v > 0 ? '+' : '') + v.toFixed(1) + ' dB' : (v > 0 ? '+' : '') + Math.round(v * 100) + '%';
+const fmt = (v, u) => u === 'sun' ? (v < 0.005 ? (lang === 'es' ? 'luna · 0%' : 'moon · 0%') : Math.round(v * 100) + '%') : u === '%' ? Math.round(v * 100) + '%' : u === 'Hz' ? (v < 20 ? 'off' : Math.round(v) + ' Hz') : u === 'dB' ? (v > 0 ? '+' : '') + v.toFixed(1) + ' dB' : (v > 0 ? '+' : '') + Math.round(v * 100) + '%';
 function buildDetail() {
   const d = $('detail'); d.innerHTML = '';
   for (const [k, en, es, lo, hi, st, u] of DET) {

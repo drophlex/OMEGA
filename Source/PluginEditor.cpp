@@ -259,6 +259,14 @@ void Galaxy::paint (juce::Graphics& g)
         else g.fillRect (x, y, sz, sz);
     }
     const float core = R * 0.15f;
+    if (const float wv = p.apvts.getRawParameterValue ("warmth")->load(); wv > 0.002f)
+    {
+        // the Sun lives in the galaxy's core: brighter = warmer
+        const float hr = core * (2.0f + 3.0f * wv);
+        const juce::Colour sc = juce::Colour (0xfffff1b8).interpolatedWith (juce::Colour (0xffff7a1c), std::pow (wv, 0.8f));
+        juce::ColourGradient hg (sc.withAlpha (0.55f * std::sqrt (wv)), cx, cy, sc.withAlpha (0.0f), cx + hr, cy, true);
+        g.setGradientFill (hg); g.fillEllipse (cx - hr, cy - hr * 0.7f, hr * 2, hr * 1.4f);
+    }
     g.setColour (C::paper); g.fillEllipse (cx - core, cy - core * 0.62f, core * 2, core * 1.24f);
     const int rings = 1 + (int) (sat * 4.0f);
     for (int i = 1; i <= rings; ++i) { const float rr = core * (1.0f + 0.28f * (float) i); g.setColour (C::paper.withAlpha (0.5f / (float) i)); g.drawEllipse (cx - rr, cy - rr * 0.62f, rr * 2, rr * 1.24f, 1.0f); }
@@ -317,35 +325,306 @@ void Meter::paint (juce::Graphics& g)
     for (int l : { -36, -24, -14, -6 }) tech (g, juce::String (-l), { scale.getX(), yOf ((float) l) - 5, 20, 10 }, C::grey, juce::Justification::centredRight, 8);
 }
 
+// TONE meter — a backlit moving-coil meter: ivory face, printed scale, real ballistics, glass and screws.
+void Compass::step (float dt)
+{
+    const float t = juce::jlimit (-1.08f, 1.08f, (p.toneSlope + 2.6f) / 2.4f);
+    for (int k = 0; k < 4; ++k)                                   // 4 sub-steps: stable spring
+    {
+        const float h = dt * 0.25f;
+        const float acc = 150.0f * (t - needle) - 17.0f * vel;
+        vel += acc * h; needle += vel * h;
+        if (needle > 1.12f) { needle = 1.12f; vel = -0.3f * vel; }          // the peg
+        if (needle < -1.12f) { needle = -1.12f; vel = -0.3f * vel; }
+    }
+}
+
+namespace
+{
+void screw (juce::Graphics& g, juce::Point<float> c, float r, float ang)
+{
+    juce::ColourGradient gr (juce::Colour (0xff8d8b86), c.x - r * 0.5f, c.y - r * 0.6f, juce::Colour (0xff2a2a2c), c.x + r * 0.5f, c.y + r, false);
+    g.setGradientFill (gr); g.fillEllipse (c.x - r, c.y - r, r * 2, r * 2);
+    g.setColour (juce::Colours::black.withAlpha (0.7f)); g.drawEllipse (c.x - r, c.y - r, r * 2, r * 2, 0.8f);
+    const auto a = c.getPointOnCircumference (r * 0.8f, ang), b = c.getPointOnCircumference (r * 0.8f, ang + juce::MathConstants<float>::pi);
+    g.setColour (juce::Colour (0xff111113)); g.drawLine (a.x, a.y, b.x, b.y, 1.3f);
+}
+}
+
 void Compass::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
+    // bezel
+    {
+        juce::ColourGradient bz (juce::Colour (0xff26262a), r.getX(), r.getY(), juce::Colour (0xff070708), r.getX(), r.getBottom(), false);
+        g.setGradientFill (bz); g.fillRoundedRectangle (r, 6.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.10f)); g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
+        g.setColour (juce::Colours::black); g.drawRoundedRectangle (r.reduced (1.5f), 5.0f, 1.0f);
+    }
+    screw (g, { r.getX() + 8, r.getY() + 8 }, 3.4f, 0.6f);  screw (g, { r.getRight() - 8, r.getY() + 8 }, 3.4f, 2.1f);
+    screw (g, { r.getX() + 8, r.getBottom() - 8 }, 3.4f, 1.3f); screw (g, { r.getRight() - 8, r.getBottom() - 8 }, 3.4f, 0.2f);
+
+    auto face = r.reduced (16, 11);
+    const float fx = face.getX(), fw = face.getWidth(), fh = face.getHeight();
+    // backlit ivory face
+    {
+        juce::Graphics::ScopedSaveState ss (g);
+        juce::Path clip; clip.addRoundedRectangle (face, 3.0f); g.reduceClipRegion (clip);
+        juce::ColourGradient bl (juce::Colour (0xfffff6dc), face.getCentreX(), face.getBottom() - fh * 0.1f,
+                                 juce::Colour (0xffc9ab6c), fx, face.getY(), true);
+        bl.addColour (0.55, juce::Colour (0xffeedba8));
+        g.setGradientFill (bl); g.fillRect (face);
+
+        const float px = face.getCentreX(), py = face.getBottom() + fh * 0.18f;     // pivot hidden under the plate
+        const float rad = fh * 0.84f, span = 0.72f;
+        auto at = [&] (float t, float rr) { return juce::Point<float> (px + std::sin (t * span) * rr, py - std::cos (t * span) * rr); };
+        const juce::Colour inkC (0xff1b1712), red (0xffc8231a);
+        // printed arcs: black main scale, red out-of-balance zones at both ends
+        juce::Path arc; arc.addCentredArc (px, py, rad, rad, 0, -span, span, true);
+        g.setColour (inkC); g.strokePath (arc, juce::PathStrokeType (1.1f));
+        for (int side : { -1, 1 })
+        {
+            juce::Path z; z.addCentredArc (px, py, rad + 3.5f, rad + 3.5f, 0, side < 0 ? -span : span * 0.58f, side < 0 ? -span * 0.58f : span, true);
+            g.setColour (red); g.strokePath (z, juce::PathStrokeType (4.0f, juce::PathStrokeType::mitered, juce::PathStrokeType::butt));
+        }
+        // ticks every 0.5 dB/oct, numerals on whole numbers (|slope|)
+        for (int k = 0; k <= 10; ++k)
+        {
+            const float slope = -5.0f + 0.5f * (float) k;
+            const float t = (slope + 2.6f) / 2.4f;
+            if (t < -1.001f || t > 1.001f) continue;
+            const bool major = (k % 2) == 0;
+            const auto a = at (t, rad), b = at (t, rad + (major ? 9.0f : 5.0f));
+            g.setColour (std::abs (t) > 0.58f ? red : inkC); g.drawLine (a.x, a.y, b.x, b.y, major ? 1.4f : 1.0f);
+            if (major)
+            {
+                const auto n = at (t, rad + 18.0f);
+                text (g, juce::String ((int) std::abs (slope)), { n.x - 10, n.y - 6, 20, 12 }, ui (11.0f), std::abs (t) > 0.58f ? red : inkC, juce::Justification::centred);
+            }
+        }
+        { const auto c = at (0.0f, rad + 13.0f); juce::Path d; d.addTriangle (c.x - 4, c.y - 4, c.x + 4, c.y - 4, c.x, c.y + 3); g.setColour (inkC); g.fillPath (d); }
+        text (g, upper (tr ("toneWord")), { fx, face.getY() + fh * 0.56f - 12, fw, 22 }, display (22), inkC, juce::Justification::centred);
+        text (g, fromU8 ("トーン · DB/OCT"), { fx, face.getY() + fh * 0.56f + 9, fw, 11 }, mono (8.0f, true), inkC.withAlpha (0.6f), juce::Justification::centred);
+        const float ly0 = face.getBottom() - fh * 0.24f - 13.0f;
+        tech (g, tr ("dark"), { fx + 6, ly0, 70, 11 }, inkC.withAlpha (0.75f), juce::Justification::centredLeft, 8.5f);
+        tech (g, tr ("bright"), { face.getRight() - 76, ly0, 70, 11 }, inkC.withAlpha (0.75f), juce::Justification::centredRight, 8.5f);
+
+        // needle (+ its shadow on the face)
+        const float ang = needle * span;
+        const auto tip = juce::Point<float> (px + std::sin (ang) * (rad + 6), py - std::cos (ang) * (rad + 6));
+        g.setColour (juce::Colours::black.withAlpha (0.20f)); g.drawLine (px + 3, py + 3, tip.x + 3, tip.y + 3, 1.8f);
+        juce::Path nd; nd.startNewSubPath (px, py); nd.lineTo (tip);
+        g.setColour (inkC); g.strokePath (nd, juce::PathStrokeType (1.6f));
+        g.setColour (red); g.drawLine (tip.x, tip.y, px + std::sin (ang) * (rad - 10), py - std::cos (ang) * (rad - 10), 1.6f);
+
+        // lower cover plate hiding the pivot, with the live readout and a lamp
+        auto plate = face.withTop (face.getBottom() - fh * 0.24f);
+        juce::ColourGradient pg (juce::Colour (0xff2b2a28), plate.getX(), plate.getY(), juce::Colour (0xff0c0c0d), plate.getX(), plate.getBottom(), false);
+        g.setGradientFill (pg); g.fillRect (plate);
+        g.setColour (juce::Colours::white.withAlpha (0.18f)); g.fillRect (plate.withHeight (1.0f));
+        const bool ok = std::abs (needle) < 0.34f;
+        const juce::Colour lamp = ok ? C::green : (needle < 0 ? C::orange : C::cyan);
+        const float ly = plate.getCentreY();
+        g.setColour (lamp.withAlpha (0.25f)); g.fillEllipse (plate.getX() + 6, ly - 6, 12, 12);
+        g.setColour (lamp); g.fillEllipse (plate.getX() + 9, ly - 3, 6, 6);
+        text (g, upper (ok ? tr ("balanced") : (needle < 0 ? tr ("dark") : tr ("bright"))), plate.withTrimmedLeft (22).withTrimmedRight (6), ui (11.5f), lamp, juce::Justification::centredLeft);
+        text (g, (p.toneSlope >= 0 ? "+" : "") + juce::String (p.toneSlope, 1), plate.withTrimmedRight (8), mono (11.0f, true), C::paper, juce::Justification::centredRight);
+
+        // glass: soft top-left reflection
+        juce::ColourGradient gl (juce::Colours::white.withAlpha (0.30f), fx, face.getY(), juce::Colours::transparentWhite, fx + fw * 0.55f, face.getY() + fh * 0.6f, false);
+        juce::Path refl; refl.startNewSubPath (fx, face.getY()); refl.lineTo (fx + fw * 0.62f, face.getY());
+        refl.quadraticTo (fx + fw * 0.30f, face.getY() + fh * 0.25f, fx, face.getY() + fh * 0.55f); refl.closeSubPath();
+        g.setGradientFill (gl); g.fillPath (refl);
+        g.setColour (juce::Colours::black.withAlpha (0.35f)); g.drawRect (face, 1.0f);
+    }
+}
+
+// ───────────────────────────── knob caption ─────────────────────────────
+void KLabel::paint (juce::Graphics& g)
+{
+    const auto f = ui (13.0f);
+    const auto t = upper (text);
+    const float tw = juce::jmin ((float) getWidth() - 12.0f, juce::GlyphArrangement::getStringWidth (f, t));
+    const float x0 = ((float) getWidth() - tw - 11.0f) * 0.5f, cy = (float) getHeight() * 0.5f;
+    g.setColour (col); g.fillRect (x0, cy - 3.0f, 6.0f, 6.0f);
+    g.setColour (C::paper); g.setFont (f);
+    g.drawFittedText (t, juce::Rectangle<int> ((int) (x0 + 11), 0, (int) tw + 2, getHeight()), juce::Justification::centredLeft, 1, 0.7f);
+}
+
+// ───────────────────────────── PRO · the Sun ─────────────────────────────
+SunDial::SunDial (OmegaProcessor& pr)
+    : p (pr), att (*pr.apvts.getParameter ("warmth"), [this] (float v) { value = v; repaint(); }, &pr.undo)
+{
+    att.sendInitialUpdate();
+    setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+}
+void SunDial::mouseDown (const juce::MouseEvent& e) { att.beginGesture(); dragV = value; dragY = (float) e.position.y; }
+void SunDial::mouseDrag (const juce::MouseEvent& e) { att.setValueAsPartOfGesture (juce::jlimit (0.0f, 1.0f, dragV + (dragY - (float) e.position.y) / (e.mods.isShiftDown() ? 700.0f : 180.0f))); }
+void SunDial::mouseUp (const juce::MouseEvent&) { att.endGesture(); }
+void SunDial::mouseDoubleClick (const juce::MouseEvent&) { att.setValueAsCompleteGesture (0.0f); }
+void SunDial::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) { att.setValueAsCompleteGesture (juce::jlimit (0.0f, 1.0f, value + w.deltaY * 0.12f)); }
+
+void SunDial::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    const float v = value;
     g.setColour (C::ink2); g.fillRect (r); g.setColour (C::rule); g.drawRect (r, 1.0f);
-    const float c = r.getCentreX(), base = r.getBottom() - 22, rad = juce::jmin (r.getWidth() * 0.40f, r.getHeight() - 34);
-    const juce::Colour seg[3] = { C::orange, C::green, C::cyan };
-    for (int i = 0; i < 3; ++i)
+    auto cap = r.removeFromBottom (34);
+    const float cx = r.getCentreX(), cy = r.getCentreY() + 4, R = juce::jmin (r.getWidth(), r.getHeight()) * 0.20f;
+    // colour temperature: 6500 K pale → 2400 K deep amber. Brighter = warmer.
+    const juce::Colour pale (0xfffff1b8), amber (0xffff7a1c);
+    const juce::Colour sunC = pale.interpolatedWith (amber, std::pow (v, 0.8f));
     {
-        juce::Path a; const float a0 = -1.3f + (float) i * 0.8667f;
-        a.addCentredArc (c, base, rad, rad, 0, a0, a0 + 0.8667f, true);
-        g.setColour (seg[i]); g.strokePath (a, juce::PathStrokeType (8.0f, juce::PathStrokeType::mitered, juce::PathStrokeType::butt));
+        juce::Graphics::ScopedSaveState ss (g); g.reduceClipRegion (r.reduced (1).toNearestInt());
+        // sky
+        juce::ColourGradient sky (juce::Colour (0xff0d1222).interpolatedWith (juce::Colour (0xff2a1408), v), cx, cy, juce::Colour (0xff0b0b0c), cx, r.getY(), true);
+        g.setGradientFill (sky); g.fillRect (r);
+        juce::Random rnd (5);
+        for (int i = 0; i < 40; ++i)
+        {
+            const float sx = r.getX() + rnd.nextFloat() * r.getWidth(), sy = r.getY() + rnd.nextFloat() * r.getHeight();
+            const float tw = 0.5f + 0.5f * std::sin (t * (0.8f + rnd.nextFloat()) + (float) i);
+            g.setColour (C::paper.withAlpha ((1.0f - v) * 0.6f * tw)); g.fillRect (sx, sy, 1.2f, 1.2f);
+        }
+        // value ring
+        const float ringR = R * 2.05f, a0 = -2.35f, a1 = 2.35f;
+        juce::Path track; track.addCentredArc (cx, cy, ringR, ringR, 0, a0, a1, true);
+        g.setColour (juce::Colours::black.withAlpha (0.6f)); g.strokePath (track, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        for (int i = 0; i <= 10; ++i) { const float a = a0 + (a1 - a0) * (float) i / 10.0f; const auto q1 = juce::Point<float> (cx, cy).getPointOnCircumference (ringR + 5, a), q2 = juce::Point<float> (cx, cy).getPointOnCircumference (ringR + (i % 5 ? 8.0f : 11.0f), a); g.setColour (C::grey.withAlpha (0.6f)); g.drawLine (q1.x, q1.y, q2.x, q2.y, 1.0f); }
+        if (v > 0.002f)
+        {
+            juce::Path val; val.addCentredArc (cx, cy, ringR, ringR, 0, a0, a0 + (a1 - a0) * v, true);
+            g.setColour (sunC.withAlpha (0.25f)); g.strokePath (val, juce::PathStrokeType (10.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (sunC); g.strokePath (val, juce::PathStrokeType (3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        }
+        if (v > 0.002f)
+        {
+            // corona
+            const float cr = R * (1.5f + 1.6f * v);
+            juce::ColourGradient co (sunC.withAlpha (0.55f * std::sqrt (v)), cx, cy, sunC.withAlpha (0.0f), cx + cr, cy, true);
+            g.setGradientFill (co); g.fillEllipse (cx - cr, cy - cr, cr * 2, cr * 2);
+            // rays, slowly turning
+            const int nr = 16;
+            for (int i = 0; i < nr; ++i)
+            {
+                const float a = t * 0.12f + juce::MathConstants<float>::twoPi * (float) i / (float) nr;
+                const float len = R * (0.18f + (i % 2 ? 0.45f : 0.75f) * v) * (1.0f + 0.06f * std::sin (t * 2.0f + (float) i));
+                const auto base = juce::Point<float> (cx, cy);
+                juce::Path ray;
+                ray.startNewSubPath (base.getPointOnCircumference (R * 1.12f, a - 0.09f));
+                ray.lineTo (base.getPointOnCircumference (R * 1.12f + len, a));
+                ray.lineTo (base.getPointOnCircumference (R * 1.12f, a + 0.09f)); ray.closeSubPath();
+                g.setColour (sunC.withAlpha (0.35f + 0.6f * v)); g.fillPath (ray);
+            }
+            // disc
+            juce::ColourGradient d (juce::Colours::white, cx - R * 0.25f, cy - R * 0.3f, sunC.darker (0.15f * v), cx + R, cy + R, true);
+            d.addColour (0.45, sunC.brighter (0.2f));
+            g.setGradientFill (d); g.fillEllipse (cx - R, cy - R, R * 2, R * 2);
+        }
+        // the moon: lit at zero; as warmth rises it turns into the eclipse shadow sliding away
+        const float slide = juce::jlimit (0.0f, 1.0f, v / 0.28f);
+        if (slide < 1.0f)
+        {
+            const float mx = cx - slide * R * 2.3f, my = cy + slide * R * 0.4f;
+            if (v <= 0.002f)
+            {
+                juce::ColourGradient mg (juce::Colour (0xffeef1f8), mx - R * 0.4f, my - R * 0.4f, juce::Colour (0xff8a93a8), mx + R, my + R, true);
+                g.setColour (juce::Colour (0xff9fb3e0).withAlpha (0.18f)); g.fillEllipse (mx - R * 1.5f, my - R * 1.5f, R * 3, R * 3);
+                g.setGradientFill (mg); g.fillEllipse (mx - R, my - R, R * 2, R * 2);
+                g.setColour (juce::Colour (0xff6d7690).withAlpha (0.55f));
+                for (auto cr : { juce::Point<float> (-0.35f, -0.2f), juce::Point<float> (0.3f, 0.25f), juce::Point<float> (0.05f, -0.5f), juce::Point<float> (-0.2f, 0.45f) })
+                { const float s = R * (0.12f + 0.08f * std::abs (cr.x)); g.fillEllipse (mx + cr.x * R - s, my + cr.y * R - s, s * 2, s * 2); }
+                // terminator: a soft crescent shadow
+                juce::Path sh; sh.addEllipse (mx - R, my - R, R * 2, R * 2);
+                juce::ColourGradient tg (juce::Colours::transparentBlack, mx - R * 0.2f, my, juce::Colours::black.withAlpha (0.55f), mx + R, my, false);
+                g.setGradientFill (tg); g.fillPath (sh);
+            }
+            else { g.setColour (juce::Colour (0xff0c0c10)); g.fillEllipse (mx - R * 1.02f, my - R * 1.02f, R * 2.04f, R * 2.04f); }
+        }
     }
-    for (int i = 0; i <= 12; ++i)
+    // caption
+    const int kelvin = 6500 - juce::roundToInt (v * 4100.0f / 100.0f) * 100;
+    text (g, upper (tr ("sun")), cap.removeFromTop (17).reduced (8, 0), ui (13.0f), C::paper, juce::Justification::centred);
+    text (g, v < 0.005f ? upper (tr ("moon")) + "  ·  0 %" : juce::String (juce::roundToInt (v * 100)) + " %  ·  " + juce::String (kelvin) + " K",
+          cap.reduced (8, 0), mono (11.0f, true), v < 0.005f ? C::grey : sunC, juce::Justification::centred);
+}
+
+// ───────────────────────────── PRO · Magic ─────────────────────────────
+MagicDisc::MagicDisc (OmegaProcessor& pr)
+    : p (pr), att (*pr.apvts.getParameter ("magic"), [this] (float v) { value = v; repaint(); }, &pr.undo)
+{
+    att.sendInitialUpdate(); lastClicks = pr.clicksFixed();
+    setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
+}
+void MagicDisc::mouseDown (const juce::MouseEvent& e) { att.beginGesture(); dragV = value; dragY = (float) e.position.y; }
+void MagicDisc::mouseDrag (const juce::MouseEvent& e) { att.setValueAsPartOfGesture (juce::jlimit (0.0f, 1.0f, dragV + (dragY - (float) e.position.y) / (e.mods.isShiftDown() ? 700.0f : 180.0f))); }
+void MagicDisc::mouseUp (const juce::MouseEvent&) { att.endGesture(); }
+void MagicDisc::mouseDoubleClick (const juce::MouseEvent&) { att.setValueAsCompleteGesture (0.0f); }
+void MagicDisc::mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails& w) { att.setValueAsCompleteGesture (juce::jlimit (0.0f, 1.0f, value + w.deltaY * 0.12f)); }
+
+void MagicDisc::tick (float dt)
+{
+    spin += dt * (p.playing.load() ? 3.49f : 0.0f);                 // 33⅓ rpm
+    const int c = p.clicksFixed();
+    juce::Random& rnd = juce::Random::getSystemRandom();
+    for (int i = 0; i < juce::jmin (6, c - lastClicks); ++i) sparks.push_back ({ rnd.nextFloat() * 6.283f, 0.45f + 0.5f * rnd.nextFloat(), 1.0f });
+    lastClicks = c;
+    for (auto& s : sparks) s.life -= dt * 1.4f;
+    sparks.erase (std::remove_if (sparks.begin(), sparks.end(), [] (const Spark& s) { return s.life <= 0; }), sparks.end());
+    repaint();
+}
+
+void MagicDisc::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (C::ink2); g.fillRect (r); g.setColour (C::rule); g.drawRect (r, 1.0f);
+    auto cap = r.removeFromBottom (34);
+    const float cx = r.getCentreX(), cy = r.getCentreY() + 4, R = juce::jmin (r.getWidth(), r.getHeight()) * 0.36f;
+    const juce::Colour mc = C::magenta;
+    // amount ring
+    const float ringR = R + 9.0f, a0 = -2.35f, a1 = 2.35f;
+    juce::Path track; track.addCentredArc (cx, cy, ringR, ringR, 0, a0, a1, true);
+    g.setColour (juce::Colours::black.withAlpha (0.6f)); g.strokePath (track, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+    if (value > 0.002f)
     {
-        const float a = -1.3f + 2.6f * (float) i / 12.0f;
-        const float sx = std::sin (a), sy = -std::cos (a);
-        const float l = i % 6 == 0 ? 22.0f : 16.0f;
-        g.setColour (C::paper.withAlpha (0.5f)); g.drawLine (c + sx * (rad - 12), base + sy * (rad - 12), c + sx * (rad - l), base + sy * (rad - l), 1.0f);
+        juce::Path val; val.addCentredArc (cx, cy, ringR, ringR, 0, a0, a0 + (a1 - a0) * value, true);
+        g.setColour (mc.withAlpha (0.25f)); g.strokePath (val, juce::PathStrokeType (10.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (mc); g.strokePath (val, juce::PathStrokeType (3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     }
-    const float t = juce::jlimit (-1.0f, 1.0f, (p.toneSlope + 2.6f) / 2.4f);
-    needle += 0.1f * (t - needle);
-    const float ang = needle * 1.3f;
-    g.setColour (C::paper); g.drawLine (c, base, c + std::sin (ang) * rad * 0.92f, base - std::cos (ang) * rad * 0.92f, 2.0f);
-    g.fillRect (c - 4, base - 4, 8.0f, 8.0f);
-    tech (g, tr ("dark"), { r.getX() + 8, base + 6, 80, 12 }, C::orange);
-    tech (g, tr ("bright"), { r.getRight() - 88, base + 6, 80, 12 }, C::cyan, juce::Justification::centredRight);
-    const bool ok = std::abs (needle) < 0.34f;
-    text (g, (ok ? tr ("balanced") : (needle < 0 ? tr ("dark") : tr ("bright"))).toUpperCase(), { c - 60, base - rad * 0.58f, 120, 18 }, ui (14), ok ? C::green : C::paper, juce::Justification::centred);
-    tech (g, juce::String (p.toneSlope, 1) + " DB/OCT", { c - 60, base - rad * 0.58f + 17, 120, 12 }, C::grey, juce::Justification::centred, 8);
+    // the record
+    g.setColour (juce::Colours::black.withAlpha (0.6f)); g.fillEllipse (cx - R + 2, cy - R + 4, R * 2, R * 2);
+    g.setColour (juce::Colour (0xff0e0e10)); g.fillEllipse (cx - R, cy - R, R * 2, R * 2);
+    for (float rr = R * 0.40f; rr < R * 0.97f; rr += 1.6f)
+    { g.setColour (juce::Colours::white.withAlpha (std::fmod (rr * 7.31f, 1.0f) > 0.5f ? 0.045f : 0.02f)); g.drawEllipse (cx - rr, cy - rr, rr * 2, rr * 2, 0.7f); }
+    // static light reflection (two opposite wedges)
+    for (float base : { -0.75f, 2.39f })
+    {
+        juce::Path w; w.addPieSegment (cx - R * 0.97f, cy - R * 0.97f, R * 1.94f, R * 1.94f, base - 0.22f, base + 0.22f, 0.42f);
+        juce::ColourGradient wg (juce::Colours::white.withAlpha (0.13f), cx, cy, juce::Colours::white.withAlpha (0.0f), cx + R, cy, true);
+        g.setGradientFill (wg); g.fillPath (w);
+    }
+    // label (turns)
+    const float lr = R * 0.36f;
+    {
+        juce::Graphics::ScopedSaveState ss (g);
+        g.addTransform (juce::AffineTransform::rotation (spin, cx, cy));
+        g.setColour (value > 0.002f ? mc : C::rule.brighter (0.2f)); g.fillEllipse (cx - lr, cy - lr, lr * 2, lr * 2);
+        text (g, "MAGIC", { cx - lr, cy - lr * 0.62f, lr * 2, lr * 0.55f }, display (lr * 0.52f), C::ink, juce::Justification::centred);
+        text (g, fromU8 ("マジック"), { cx - lr, cy + lr * 0.22f, lr * 2, lr * 0.4f }, jp (lr * 0.26f), C::ink, juce::Justification::centred);
+    }
+    g.setColour (C::paper); g.fillEllipse (cx - 2.2f, cy - 2.2f, 4.4f, 4.4f);
+    // a spark for every click fixed
+    for (auto& s : sparks)
+    {
+        const auto q = juce::Point<float> (cx, cy).getPointOnCircumference (R * s.r, s.a + spin);
+        const float z = 3.0f + 6.0f * s.life;
+        g.setColour (juce::Colours::white.withAlpha (s.life)); g.fillRect (q.x - z, q.y - 0.6f, z * 2, 1.2f); g.fillRect (q.x - 0.6f, q.y - z, 1.2f, z * 2);
+        g.setColour (mc.withAlpha (0.5f * s.life)); g.fillEllipse (q.x - z * 0.5f, q.y - z * 0.5f, z, z);
+    }
+    text (g, upper (tr ("magic")), cap.removeFromTop (17).reduced (8, 0), ui (13.0f), C::paper, juce::Justification::centred);
+    const int n = p.clicksFixed();
+    text (g, value < 0.005f ? juce::String ("OFF") : juce::String (juce::roundToInt (value * 100)) + " %  ·  " + tr ("clicks").replace ("%d", juce::String (n)),
+          cap.reduced (6, 0), mono (11.0f, true), value < 0.005f ? C::grey : mc, juce::Justification::centred);
 }
 
 void Path::paint (juce::Graphics& g)
@@ -417,23 +696,33 @@ OmegaEditor::K* OmegaEditor::knob (std::vector<std::unique_ptr<K>>& v, const cha
     auto k = std::make_unique<K>();
     k->key = key;
     k->s.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
-    k->s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 80, 15);
+    k->s.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 96, 18);
     k->s.setColour (juce::Slider::rotarySliderFillColourId, c);
     k->s.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
+    k->s.setMouseDragSensitivity (220);
+    k->s.setVelocityBasedMode (false);
     k->a = std::make_unique<SA> (proc.apvts, id, k->s);
-    k->l.setJustificationType (juce::Justification::centred);
-    k->l.setFont (mono (10)); k->l.setColour (juce::Label::textColourId, C::grey);
+    if (auto* prm = dynamic_cast<juce::RangedAudioParameter*> (proc.apvts.getParameter (id)))
+        k->s.setDoubleClickReturnValue (true, prm->convertFrom0to1 (prm->getDefaultValue()));     // double-click = reset
+    k->l.col = c;
     addAndMakeVisible (k->s); addAndMakeVisible (k->l);
     v.push_back (std::move (k));
     return v.back().get();
 }
 
+void OmegaEditor::layKnob (K& k, juce::Rectangle<int> cell)
+{
+    k.l.setBounds (cell.removeFromTop (18));
+    k.s.setBounds (cell);
+}
+
 OmegaEditor::OmegaEditor (OmegaProcessor& p)
-    : AudioProcessorEditor (p), proc (p), galaxy (p), compass (p), path (p), readout (p)
+    : AudioProcessorEditor (p), proc (p), galaxy (p), compass (p), path (p), readout (p), sun (p), magic (p)
 {
     setLookAndFeel (&lnf);
     for (auto* c : std::initializer_list<juce::Component*> { &galaxy, &inMeter, &outMeter, &compass, &path, &readout }) addAndMakeVisible (c);
-    inMeter.value = [this] { return proc.meterIn.momentary.load() + proc.apvts.getRawParameterValue ("input")->load(); };
+    addChildComponent (sun); addChildComponent (magic);
+    inMeter.value = [this] { return proc.meterIn.momentary.load() + proc.apvts.getRawParameterValue ("input")->load() + (proc.autopilotOn() ? proc.autoGainDb.load() : 0.0f); };
     inMeter.zoneLo = -21; inMeter.zoneHi = -13; inMeter.col = C::cyan;
     outMeter.value = [this] { return proc.meterOut.shortTerm.load(); };
     outMeter.zoneLo = 0; outMeter.zoneHi = 0; outMeter.col = KEY;
@@ -461,6 +750,35 @@ OmegaEditor::OmegaEditor (OmegaProcessor& p)
     langBtn.onClick = [this] { langFlag() = langFlag().load() ? 0 : 1; };
     helpBtn.setButtonText ("?"); helpBtn.onClick = [this] { help->setVisible (true); help->toFront (false); };
     tb (autoIn, C::cyan); autoIn.onClick = [this] { proc.startAutoInput(); };
+    tb (autopilotBtn, C::green, true);
+    apAtt = std::make_unique<BA> (proc.apvts, "autopilot", autopilotBtn);
+    for (auto* b : { &tabSculpt, &tabPro })
+    {
+        tb (*b, KEY); b->setRadioGroupId (77); b->setClickingTogglesState (true);
+        b->setColour (juce::TextButton::buttonColourId, C::ink); b->setColour (juce::TextButton::textColourOnId, C::ink);
+    }
+    tabSculpt.setToggleState (true, juce::dontSendNotification);
+    tabSculpt.onClick = [this] { proPage = 0; resized(); repaint(); };
+    tabPro.onClick = [this] { proPage = 1; resized(); repaint(); };
+    tb (saveSig, C::yellow);
+    saveSig.onClick = [this]
+    {
+        auto* w = new juce::AlertWindow (tr ("saveSig"), tr ("sigPrompt"), juce::MessageBoxIconType::NoIcon, this);
+        w->addTextEditor ("name", proc.currentSignature.isNotEmpty() ? proc.currentSignature : juce::String ("My OMEGA sound"));
+        w->addButton (tr ("save"), 1, juce::KeyPress (juce::KeyPress::returnKey)); w->addButton (tr ("close"), 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        juce::Component::SafePointer<OmegaEditor> sp (this);
+        w->enterModalState (true, juce::ModalCallbackFunction::create ([sp, w] (int r)
+        {
+            if (sp != nullptr && r == 1) { sp->proc.saveSignature (w->getTextEditorContents ("name")); sp->refreshSignatures(); }
+        }), true);
+    };
+    addAndMakeVisible (sigBox);
+    sigBox.onChange = [this]
+    {
+        const int id = sigBox.getSelectedId();
+        const auto list = proc.listSignatures();
+        if (id >= 1 && id <= list.size()) proc.loadSignature (list[id - 1]);
+    };
     tb (learnLoud, KEY); learnLoud.onClick = [this] { proc.startLoudnessMatch(); };
     tb (balanceBtn, C::green); balanceBtn.onClick = [this] { proc.balanceTone(); };
     tb (compareBtn, C::cyan, true); tb (deltaBtn, C::magenta, true);
@@ -485,7 +803,8 @@ OmegaEditor::OmegaEditor (OmegaProcessor& p)
     tgtAtt = std::make_unique<CA> (proc.apvts, "target", target);
     addAndMakeVisible (quality); quality.addItemList ({ "2x", "4x", "8x" }, 1);
     qAtt = std::make_unique<CA> (proc.apvts, "quality", quality);
-    for (auto* l : { &refLabel, &renderLabel, &streamLabel }) { addAndMakeVisible (*l); l->setFont (mono (10.5f)); l->setColour (juce::Label::textColourId, C::grey); }
+    for (auto* l : { &refLabel, &renderLabel, &streamLabel, &autoLabel }) { addAndMakeVisible (*l); l->setFont (mono (11.0f)); l->setColour (juce::Label::textColourId, C::grey); }
+    autoLabel.setJustificationType (juce::Justification::centred); autoLabel.setColour (juce::Label::textColourId, C::green); autoLabel.setFont (ui (12.5f));
     renderLabel.addMouseListener (this, false);
 
     knob (mainKnobs, "input", "inGain", C::cyan);
@@ -504,11 +823,15 @@ OmegaEditor::OmegaEditor (OmegaProcessor& p)
     knob (advKnobs, "clip", "clip", C::magenta);
     knob (advKnobs, "bassmono", "bassMono", C::green);
     knob (advKnobs, "match", "match", C::yellow);
+    knob (proKnobs, "stardust", "stardust", juce::Colour (0xffbfe9ff));
+    knob (proKnobs, "character", "character", C::orange);
+    knob (proKnobs, "derumble", "derumble", C::green);
 
     help = std::make_unique<HelpOverlay>(); addChildComponent (*help);
     auto lp = std::make_unique<LicencePanel>(); lp->onDone = [this] { refreshTexts(); }; lic = std::move (lp); addChildComponent (*lic);
     if (OmegaProcessor::licence().expired()) juce::MessageManager::callAsync ([sp = juce::Component::SafePointer<OmegaEditor> (this)] { if (sp) sp->showLicence(); });
 
+    refreshSignatures();
     refreshTexts();
     setResizable (true, true); setResizeLimits (1060, 700, 2200, 1400);
     setSize (1240, 800);
@@ -530,7 +853,18 @@ void OmegaEditor::refreshTexts()
     compareBtn.setButtonText (tr ("compare")); deltaBtn.setButtonText (tr ("delta"));
     advBtn.setButtonText (advanced ? tr ("simple") : tr ("advanced"));
     loadRef.setButtonText (tr ("loadRef")); renderBtn.setButtonText (tr ("surround"));
-    for (auto* v : { &mainKnobs, &advKnobs }) for (auto& k : *v) k->l.setText (tr (k->key).toUpperCase(), juce::dontSendNotification);
+    for (auto* v : { &mainKnobs, &advKnobs, &proKnobs })
+        for (auto& k : *v) { k->l.text = tr (k->key); k->l.repaint(); k->s.setTooltip (tr ((juce::String ("tt_") + k->key).toRawUTF8())); }
+    autopilotBtn.setButtonText (tr ("autopilot")); tabSculpt.setButtonText (tr ("sculpt")); tabPro.setButtonText (tr ("pro"));
+    saveSig.setButtonText (tr ("saveSig")); sigBox.setTextWhenNothingSelected (tr ("mySigs")); sigBox.setTextWhenNoChoicesAvailable (tr ("noSigs"));
+    for (int i = 0; i < kNumUniverses; ++i) uni[i].setTooltip (fromU8 (es ? kUniverses[i].tagEs : kUniverses[i].tagEn));
+    struct TT { juce::Component* c; const char* k; };
+    for (auto t : { TT { &autoIn, "tt_autoIn" }, TT { &autopilotBtn, "tt_autopilot" }, TT { &learnLoud, "tt_learnLoud" }, TT { &balanceBtn, "tt_balance" },
+                    TT { &compareBtn, "tt_compare" }, TT { &deltaBtn, "tt_delta" }, TT { &advBtn, "tt_adv" }, TT { &loadRef, "tt_loadRef" },
+                    TT { &renderBtn, "tt_surround" }, TT { &target, "tt_target" }, TT { &quality, "tt_quality" }, TT { &sun, "tt_sun" },
+                    TT { &magic, "tt_magic" }, TT { &saveSig, "tt_saveSig" }, TT { &sigBox, "tt_sigs" }, TT { &snapA, "tt_ab" }, TT { &snapB, "tt_ab" },
+                    TT { &galaxy, "tt_galaxy" }, TT { &compass, "tt_compass" }, TT { &tabPro, "tt_pro" } })
+        if (auto* st = dynamic_cast<juce::SettableTooltipClient*> (t.c)) st->setTooltip (tr (t.k));
     inMeter.label = "LUFS-M"; outMeter.label = "LUFS-S";
     if (help) help->repaint();
     if (lic) static_cast<LicencePanel*> (lic.get())->refresh();
@@ -541,6 +875,15 @@ void OmegaEditor::timerCallback()
 {
     if (lastLang != langFlag().load()) refreshTexts();
     galaxy.tick (1.0f / 30.0f);
+    compass.step (1.0f / 30.0f);
+    if (advanced && proPage == 1) { sun.tick (1.0f / 30.0f); magic.tick (1.0f / 30.0f); }
+    {
+        const bool ap = proc.autopilotOn();
+        autoIn.setVisible (! ap);
+        autoLabel.setVisible (ap);
+        const float ag = proc.autoGainDb.load();
+        autoLabel.setText (ap ? tr ("riding").replace ("%s", (ag >= 0 ? "+" : "") + juce::String (ag, 1)).toUpperCase() : juce::String(), juce::dontSendNotification);
+    }
     const int u = (int) proc.apvts.getRawParameterValue ("universe")->load();
     for (int i = 0; i < kNumUniverses; ++i) uni[i].setToggleState (i == u, juce::dontSendNotification);
     snapA.setToggleState (proc.currentSnapshot == 0, juce::dontSendNotification);
@@ -567,6 +910,15 @@ void OmegaEditor::timerCallback()
     for (auto* c : std::initializer_list<juce::Component*> { &inMeter, &outMeter, &compass, &path, &readout }) c->repaint();
 }
 
+void OmegaEditor::refreshSignatures()
+{
+    sigBox.clear (juce::dontSendNotification);
+    const auto list = proc.listSignatures();
+    for (int i = 0; i < list.size(); ++i) sigBox.addItem (list[i].getFileNameWithoutExtension(), i + 1);
+    for (int i = 0; i < list.size(); ++i)
+        if (list[i].getFileNameWithoutExtension() == juce::File::createLegalFileName (proc.currentSignature)) sigBox.setSelectedId (i + 1, juce::dontSendNotification);
+}
+
 void OmegaEditor::paint (juce::Graphics& g)
 {
     const auto R = getLocalBounds().toFloat();
@@ -578,14 +930,28 @@ void OmegaEditor::paint (juce::Graphics& g)
     const float tx = 64.0f + juce::GlyphArrangement::getStringWidth (display (54), "OMEGA") + 10.0f;
     text (g, fromU8 ("オメガ"), { tx, 8, 80, 22 }, jp (15), C::ink);
     tech (g, "MSTR.PRCSSR", { tx, 30, 130, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
-    tech (g, "PSL // MID.YUC // V1.1", { tx, 42, 140, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
+    tech (g, "PSL // MID.YUC // V1.3", { tx, 42, 140, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
     g.setColour (C::ink); g.fillRect (0.0f, 64.0f, R.getWidth(), 2.0f);
     auto L = R.withTrimmedTop (66).withWidth (240).reduced (12, 10);
     sectionTab (g, L.withHeight (16), "01", tr ("input"), fromU8 ("入力"), KEY);
     sectionTab (g, { L.getX(), (float) compass.getY() - 24, L.getWidth(), 16 }, "02", tr ("tone"), fromU8 ("周波数"), KEY);
     auto Rr = R.withTrimmedTop (66).withLeft (R.getRight() - 272).reduced (12, 10);
     sectionTab (g, Rr.withHeight (16), "05", tr ("output"), fromU8 ("音量"), KEY);
-    if (advanced) sectionTab (g, { (float) galaxy.getX(), (float) path.getBottom() + 10, (float) galaxy.getWidth(), 16 }, "06", tr ("advanced"), fromU8 ("設定"), KEY);
+    if (advanced)
+    {
+        const float ax = (float) galaxy.getX(), aw = (float) galaxy.getWidth() - 236.0f;
+        sectionTab (g, { ax, (float) path.getBottom() + 12, aw, 16 }, proPage == 0 ? "06" : "07", proPage == 0 ? tr ("advanced") : tr ("proTitle"),
+                    fromU8 (proPage == 0 ? "設定" : "仕上げ"), proPage == 0 ? KEY : C::yellow);
+        if (proPage == 1)
+        {
+            // PRO panel hairlines + legend under the knob row
+            auto pr = juce::Rectangle<float> ((float) proKnobs[0]->l.getX(), (float) proKnobs[0]->l.getY() - 4, (float) (proKnobs[2]->s.getRight() - proKnobs[0]->l.getX()), 1.0f);
+            g.setColour (C::rule); g.fillRect (pr);
+            tech (g, tr ("tube"), { (float) proKnobs[1]->s.getX(), (float) proKnobs[1]->s.getBottom() - 4, 40, 10 }, C::orange, juce::Justification::centredLeft, 8);
+            tech (g, tr ("tape"), { (float) proKnobs[1]->s.getRight() - 40, (float) proKnobs[1]->s.getBottom() - 4, 40, 10 }, C::orange, juce::Justification::centredRight, 8);
+            tech (g, tr ("sigLine"), { (float) saveSig.getX(), (float) saveSig.getY() - 16, (float) (sigBox.getRight() - saveSig.getX()), 12 }, C::grey, juce::Justification::centredLeft, 8.5f);
+        }
+    }
     auto foot = R.withTop (R.getBottom() - 26);
     g.setColour (C::ink2); g.fillRect (foot);
     g.setColour (C::rule); g.fillRect (foot.withHeight (1));
@@ -624,11 +990,13 @@ void OmegaEditor::resized()
     auto left = r.removeFromLeft (240).reduced (12, 10);
     left.removeFromTop (24);
     auto lk = left.removeFromTop (140);
-    mainKnobs[0]->l.setBounds (lk.withWidth (110).removeFromTop (14)); mainKnobs[0]->s.setBounds (lk.withWidth (110).withTrimmedTop (14));
+    layKnob (*mainKnobs[0], lk.withWidth (110));
     inMeter.setBounds (lk.withTrimmedLeft (118));
     left.removeFromTop (8);
-    autoIn.setBounds (left.removeFromTop (32)); left.removeFromTop (32);
-    compass.setBounds (left.removeFromTop (140)); left.removeFromTop (6);
+    autopilotBtn.setBounds (left.removeFromTop (32)); left.removeFromTop (4);
+    { auto row = left.removeFromTop (24); autoIn.setBounds (row); autoLabel.setBounds (row); }
+    left.removeFromTop (30);
+    compass.setBounds (left.removeFromTop (156)); left.removeFromTop (6);
     balanceBtn.setBounds (left.removeFromTop (30));
 
     auto right = r.removeFromRight (272).reduced (12, 10);
@@ -636,30 +1004,53 @@ void OmegaEditor::resized()
     readout.setBounds (right.removeFromTop (166)); right.removeFromTop (8);
     target.setBounds (right.removeFromTop (30)); right.removeFromTop (6);
     learnLoud.setBounds (right.removeFromTop (32)); right.removeFromTop (8);
-    auto kr = right.removeFromTop (104);
+    auto kr = right.removeFromTop (112);
     const int kw = kr.getWidth() / 3;
-    for (int i : { 1, 2, 3 }) { auto c = kr.removeFromLeft (kw); mainKnobs[(size_t) i]->l.setBounds (c.removeFromTop (14)); mainKnobs[(size_t) i]->s.setBounds (c); }
+    for (int i : { 1, 2, 3 }) layKnob (*mainKnobs[(size_t) i], kr.removeFromLeft (kw));
     right.removeFromTop (6);
     outMeter.setBounds (right.withSizeKeepingCentre (90, right.getHeight()));
 
     auto centre = r.reduced (4, 10);
+    const bool sculpt = advanced && proPage == 0, pro = advanced && proPage == 1;
     if (advanced)
     {
-        auto adv = centre.removeFromBottom (220);
-        adv.removeFromTop (28);
-        auto row1 = adv.removeFromTop (100);
-        const int n1 = 8, w1 = row1.getWidth() / n1;
-        for (int i = 0; i < n1; ++i) { auto c = row1.removeFromLeft (w1); advKnobs[(size_t) i]->l.setBounds (c.removeFromTop (14)); advKnobs[(size_t) i]->s.setBounds (c); }
-        auto row2 = adv.removeFromTop (88);
-        auto kk = row2.removeFromLeft (w1 * 4);
-        for (int i = 8; i < 12; ++i) { auto c = kk.removeFromLeft (w1); advKnobs[(size_t) i]->l.setBounds (c.removeFromTop (14)); advKnobs[(size_t) i]->s.setBounds (c); }
-        row2.removeFromLeft (10);
-        auto a = row2.removeFromTop (30); loadRef.setBounds (a.removeFromLeft (200)); a.removeFromLeft (8); quality.setBounds (a.removeFromRight (74)); refLabel.setBounds (a);
-        row2.removeFromTop (6);
-        auto b = row2.removeFromTop (30); renderBtn.setBounds (b.removeFromLeft (270)); b.removeFromLeft (8); renderLabel.setBounds (b);
+        auto adv = centre.removeFromBottom (240);
+        auto head = adv.removeFromTop (30);
+        auto tabs = head.removeFromRight (230).withTrimmedBottom (6);
+        tabPro.setBounds (tabs.removeFromRight (112)); tabs.removeFromRight (6); tabSculpt.setBounds (tabs.removeFromRight (112));
+        if (sculpt)
+        {
+            auto row1 = adv.removeFromTop (110);
+            const int n1 = 8, w1 = row1.getWidth() / n1;
+            for (int i = 0; i < n1; ++i) layKnob (*advKnobs[(size_t) i], row1.removeFromLeft (w1));
+            adv.removeFromTop (4);
+            auto row2 = adv.removeFromTop (96);
+            auto kk = row2.removeFromLeft (w1 * 4);
+            for (int i = 8; i < 12; ++i) layKnob (*advKnobs[(size_t) i], kk.removeFromLeft (w1));
+            row2.removeFromLeft (10);
+            row2.removeFromTop (10);
+            auto a = row2.removeFromTop (30); loadRef.setBounds (a.removeFromLeft (200)); a.removeFromLeft (8); quality.setBounds (a.removeFromRight (74)); refLabel.setBounds (a);
+            row2.removeFromTop (8);
+            auto b = row2.removeFromTop (30); renderBtn.setBounds (b.removeFromLeft (270)); b.removeFromLeft (8); renderLabel.setBounds (b);
+        }
+        if (pro)
+        {
+            adv.removeFromTop (4);
+            const int big = juce::jmin (200, adv.getWidth() / 4);
+            sun.setBounds (adv.removeFromLeft (big)); adv.removeFromLeft (8);
+            magic.setBounds (adv.removeFromLeft (big)); adv.removeFromLeft (14);
+            auto kn = adv.removeFromTop (124); kn.removeFromTop (6);
+            const int kw3 = kn.getWidth() / 3;
+            for (int i = 0; i < 3; ++i) layKnob (*proKnobs[(size_t) i], kn.removeFromLeft (kw3));
+            auto sg = adv.removeFromBottom (32);
+            saveSig.setBounds (sg.removeFromLeft (juce::jmin (210, sg.getWidth() / 2))); sg.removeFromLeft (8); sigBox.setBounds (sg);
+        }
     }
-    for (auto& k : advKnobs) { k->s.setVisible (advanced); k->l.setVisible (advanced); }
-    for (juce::Component* c : { (juce::Component*) &loadRef, (juce::Component*) &quality, (juce::Component*) &refLabel, (juce::Component*) &renderBtn, (juce::Component*) &renderLabel }) c->setVisible (advanced);
+    for (auto& k : advKnobs) { k->s.setVisible (sculpt); k->l.setVisible (sculpt); }
+    for (auto& k : proKnobs) { k->s.setVisible (pro); k->l.setVisible (pro); }
+    for (juce::Component* c : { (juce::Component*) &loadRef, (juce::Component*) &quality, (juce::Component*) &refLabel, (juce::Component*) &renderBtn, (juce::Component*) &renderLabel }) c->setVisible (sculpt);
+    for (juce::Component* c : { (juce::Component*) &sun, (juce::Component*) &magic, (juce::Component*) &saveSig, (juce::Component*) &sigBox }) c->setVisible (pro);
+    tabSculpt.setVisible (advanced); tabPro.setVisible (advanced);
     path.setBounds (centre.removeFromBottom (72)); centre.removeFromBottom (8);
     galaxy.setBounds (centre);
     if (help) help->setBounds (getLocalBounds());
