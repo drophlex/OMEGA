@@ -47,6 +47,7 @@ Everything comes **in English**; press **ES** (top right) for **Spanish**.
 - New machined knobs with big readable labels, a backlit moving-coil **TONE meter** with real ballistics, tooltips on every control, double-click resets.
 - **Automation**: grouped lanes in your DAW, every move glides (no clicks), type *+3 dB* or *50 %* in the host.
 - **1.3.2 — engineering pass:** linear-phase oversampling with sample-exact latency (verified at 44.1/48/96/192 kHz × 2x/4x/8x), bit-identical output at any host block size, Mono and Mono→Stereo inserts (Logic), NaN/inf protection, Autopilot learns then locks and never moves during an offline bounce. Every build is validated with **auval** and **pluginval at strictness 10** (AU + VST3, macOS + Windows) before it is released.
+- **1.3.4 — measured against the big names on a real mix:** phase-coherent band split (the bands always sum back to the exact input — kick and bass stay locked, no crossover phase shift), transient-aware saturation (the harmonics step aside on each hit: +0.5 to +0.65 dB more punch at the same loudness), mono masters stay perfectly mono, and Match Target keeps listening after its first guess so the whole song's integrated loudness lands on the target.
 - **1.3.1 — measured Universes:** every Universe level-matched within **±0.1 LU** at every amount, program-adaptive glue (same glue on any genre or balance), 0 % = clean. A photographic sky: a real light-accumulated galaxy per Universe, a Sun with granulation, sunspots and corona, a cratered Moon.
 
 **Assistants:** *Auto input* puts your mix in the sweet spot; *Match target* lands on −14 LUFS (or Apple −16, Loud −10, Club −7) with the true peak under the −1 dBTP ceiling.
@@ -87,6 +88,8 @@ Everything comes **in English**; press **ES** (top right) for **Spanish**.
 **Guía rápida.** OMEGA al final del Master → dale play (el **Piloto automático** deja la entrada y el volumen listos) → elige un **Universo** → arrastra la **galaxia** → **COMPARAR**.
 
 **1.3.2:** sobremuestreo de fase lineal con latencia exacta, mismo resultado con cualquier tamaño de buffer, inserts Mono y Mono→Estéreo (Logic), protección contra NaN, el Piloto aprende y se fija (bounce idéntico). Cada versión pasa **auval** y **pluginval nivel 10** antes de publicarse.
+
+**1.3.4:** separación de bandas de fase coherente (el kick y el bajo no se mueven), saturación que respeta el golpe de cada transiente (más punch al mismo volumen), las mezclas mono salen 100 % mono, y Match Target sigue escuchando para que el volumen integrado de toda la canción quede en el objetivo.
 
 **1.3.1:** Universos medidos e igualados en volumen (±0.1 LU), pegamento que se adapta a cada mezcla, 0 % = limpio; galaxia, Sol y Luna fotográficos.
 
