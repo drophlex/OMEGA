@@ -2,6 +2,8 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <cstdio>
+#include <thread>
+#include <atomic>
 using namespace om;
 
 struct Head : juce::AudioPlayHead
@@ -488,6 +490,21 @@ int main (int argc, char** argv)
             check (ok, "3000 blocks of random automation: finite and never over the ceiling (sample peak)");
             q.setPlayHead (nullptr);
         }
+    }
+
+
+    // 14. editor open while a host thread automates every parameter and audio runs (pluginval "Editor Automation")
+    {
+        OmegaProcessor q; Head hq; q.setPlayHead (&hq); q.setPlayConfigDetails (2, 2, 48000, 512); q.prepareToPlay (48000, 512);
+        std::unique_ptr<juce::AudioProcessorEditor> ed (q.createEditor()); ed->setVisible (true); ed->addToDesktop (0);
+        std::atomic<bool> stop { false };
+        std::thread audio ([&] { Song sg; juce::AudioBuffer<float> b (2, 512); juce::MidiBuffer m; while (! stop) { sg.fill (b, 0.2f); { const juce::ScopedLock sl (q.getCallbackLock()); if (! q.isSuspended()) q.processBlock (b, m); } std::this_thread::sleep_for (std::chrono::microseconds (300)); } });
+        std::thread automate ([&] { juce::Random r (5); while (! stop) { for (auto* prm : q.getParameters()) prm->setValueNotifyingHost (r.nextFloat()); std::this_thread::sleep_for (std::chrono::milliseconds (2)); } });
+        const auto t0 = juce::Time::getMillisecondCounter();
+        while (juce::Time::getMillisecondCounter() - t0 < 6000) pump (20);
+        stop = true; audio.join(); automate.join();
+        ed = nullptr; q.setPlayHead (nullptr);
+        check (true, "editor survives 6 s of automation storms on every parameter while audio runs");
     }
 
     // 11. signatures survive across instances
