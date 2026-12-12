@@ -14,14 +14,26 @@ jobs:
         run: |
           cmake -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /Zi" "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF" "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF"
           cmake --build build --config Release --parallel 4 --target Omega_VST3
-      - name: pluginval under cdb (stack trace on crash)
+      - name: pluginval without debugger, crash dump analysed with cdb
         shell: pwsh
         run: |
           Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
           Expand-Archive pv.zip -DestinationPath pv
-          $cdb = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe" -ErrorAction SilentlyContinue
+          $k = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\pluginval.exe"
+          New-Item -Path $k -Force | Out-Null
+          New-ItemProperty -Path $k -Name DumpFolder -Value "$PWD\dumps" -PropertyType ExpandString -Force | Out-Null
+          New-ItemProperty -Path $k -Name DumpType -Value 2 -PropertyType DWord -Force | Out-Null
+          New-Item -ItemType Directory -Force -Path dumps | Out-Null
           $vst = (Resolve-Path "build\Omega_artefacts\Release\VST3\Omega.vst3").Path
-          $sym = (Resolve-Path "build").Path
-          & $cdb.FullName -g -G -y "srv*;$sym\Omega_artefacts\Release\VST3\Omega.vst3\Contents\x86_64-win;$sym" -c ".lines -e; sxe av; sxe c0000409; g; .ecxr; kp 60; ~*kb 20; q" .\pv\pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 900000 --validate "$vst" > cdb.txt 2>&1
-          Get-Content cdb.txt | Select-String -NotMatch "ModLoad|NatVis" | Select-Object -Last 220
+          for ($i = 0; $i -lt 4; $i++) {
+            .\pv\pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 900000 --validate "$vst" > "run$i.txt" 2>&1
+            Write-Host "run $i exit $LASTEXITCODE"; Get-Content "run$i.txt" | Select-Object -Last 4
+            Start-Sleep 3
+            if (Get-ChildItem dumps -Filter *.dmp) { break }
+          }
+          $cdb = "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe"
+          $sym = "$PWD\build\Omega_artefacts\Release\VST3\Omega.vst3\Contents\x86_64-win;$PWD\build"
+          foreach ($d in Get-ChildItem dumps -Filter *.dmp) {
+            & $cdb -z $d.FullName -y "srv*;$sym" -c ".lines -e; .ecxr; kp 50; ~*kb 25; q" 2>&1 | Select-String -NotMatch "ModLoad|NatVis" | Select-Object -Last 260
+          }
           exit 0
