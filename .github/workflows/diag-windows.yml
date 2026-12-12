@@ -12,15 +12,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build RelWithDebInfo
         run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          cmake --build build --config RelWithDebInfo --parallel 4 --target Omega_VST3
+          cmake -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_CXX_FLAGS_RELEASE=/O2 /Ob2 /DNDEBUG /Zi" "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF" "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=/DEBUG /OPT:REF /OPT:ICF"
+          cmake --build build --config Release --parallel 4 --target Omega_VST3
       - name: pluginval under cdb (stack trace on crash)
         shell: pwsh
         run: |
           Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
           Expand-Archive pv.zip -DestinationPath pv
           $cdb = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe" -ErrorAction SilentlyContinue
-          $vst = (Resolve-Path "build\Omega_artefacts\RelWithDebInfo\VST3\Omega.vst3").Path
+          $vst = (Resolve-Path "build\Omega_artefacts\Release\VST3\Omega.vst3").Path
           $sym = (Resolve-Path "build").Path
-          & $cdb.FullName -g -G -y "srv*;$sym\Omega_artefacts\RelWithDebInfo\VST3\Omega.vst3\Contents\x86_64-win;$sym" -c ".lines -e; sxe av; g; .ecxr; kp 60; q" .\pv\pluginval.exe --strictness-level 10 --validate-in-process --verbose --timeout-ms 900000 --validate "$vst" 2>&1 | Select-Object -Last 150
+          & $cdb.FullName -g -G -y "srv*;$sym\Omega_artefacts\Release\VST3\Omega.vst3\Contents\x86_64-win;$sym" -c ".lines -e; sxe av; sxe c0000409; g; .ecxr; kp 60; ~*kb 20; q" .\pv\pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 900000 --validate "$vst" > cdb.txt 2>&1
+          Get-Content cdb.txt | Select-String -NotMatch "ModLoad|NatVis" | Select-Object -Last 220
           exit 0
