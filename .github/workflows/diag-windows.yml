@@ -1,0 +1,26 @@
+name: Diagnose Windows (pluginval under debugger)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ 'diag-*' ]
+
+jobs:
+  diag:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build RelWithDebInfo
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          cmake --build build --config RelWithDebInfo --parallel 4 --target Omega_VST3
+      - name: pluginval under cdb (stack trace on crash)
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
+          Expand-Archive pv.zip -DestinationPath pv
+          $cdb = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe" -ErrorAction SilentlyContinue
+          $vst = (Resolve-Path "build\Omega_artefacts\RelWithDebInfo\VST3\Omega.vst3").Path
+          $sym = (Resolve-Path "build").Path
+          & $cdb.FullName -g -G -y "srv*;$sym\Omega_artefacts\RelWithDebInfo\VST3\Omega.vst3\Contents\x86_64-win;$sym" -c ".lines -e; sxe av; g; .ecxr; kp 60; q" .\pv\pluginval.exe --strictness-level 10 --validate-in-process --verbose --timeout-ms 900000 --validate "$vst" 2>&1 | Select-Object -Last 150
+          exit 0
