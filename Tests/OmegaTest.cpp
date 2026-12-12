@@ -117,11 +117,66 @@ static int measure (float tilt)
     return 0;
 }
 
+
+// render a real mix offline at a loudness target: render in.wav out.wav universe amount targetLUFS [ceiling] [key=value ...]
+static int renderFile (int argc, char** argv)
+{
+    juce::AudioFormatManager fm; fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (juce::File (juce::String (argv[2]))));
+    if (! rd) { std::printf ("cannot read\n"); return 1; }
+    const double sr = rd->sampleRate; const int len = (int) rd->lengthInSamples, bs = 512;
+    juce::AudioBuffer<float> in (2, len); rd->read (&in, 0, len, 0, true, true);
+    const int uni = juce::String (argv[4]).getIntValue(); const float amt = juce::String (argv[5]).getFloatValue();
+    const float tgt = juce::String (argv[6]).getFloatValue(); const float ceil = argc > 7 ? juce::String (argv[7]).getFloatValue() : -1.0f;
+    float drive = 0; juce::AudioBuffer<float> out;
+    float lastI = 0, lastD = 0; bool have = false;
+    for (int it = 0; it < 7; ++it)
+    {
+        OmegaProcessor q; Head hq; q.setPlayHead (&hq); q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        setP (q, "autopilot", 0.0f); setP (q, "universe", (float) uni); setP (q, "amount", amt); setP (q, "target", 0.0f);
+        setP (q, "ceiling", ceil); setP (q, "drive", drive);
+        for (int a = 8; a < argc; ++a) { auto kv = juce::StringArray::fromTokens (argv[a], "=", ""); if (kv.size() == 2) setP (q, kv[0].toRawUTF8(), kv[1].getFloatValue()); }
+        q.setNonRealtime (true);
+        const int lat = q.getLatencySamples();
+        out.setSize (2, len + lat); juce::MidiBuffer midi; juce::AudioBuffer<float> b (2, bs);
+        for (int p = 0; p < len + lat; p += bs)
+        {
+            const int n = std::min (bs, len + lat - p); b.setSize (2, n, false, false, true); b.clear();
+            for (int c = 0; c < 2; ++c) if (p < len) b.copyFrom (c, 0, in, c, p, std::min (n, len - p));
+            q.processBlock (b, midi); hq.pos += n;
+            for (int c = 0; c < 2; ++c) out.copyFrom (c, p, b, c, 0, n);
+        }
+        LoudnessMeter m; m.prepare (sr, 2, juce::AudioChannelSet::stereo());
+        m.process (out.getArrayOfReadPointers(), out.getNumSamples());
+        const float I = m.integrated();
+        std::printf ("  drive %+6.2f dB -> %.2f LUFS (latency %d)\n", drive, I, lat);
+        if (std::abs (I - tgt) < 0.05f) { lastD = drive; break; }
+        float nd;
+        if (have && std::abs (I - lastI) > 1e-3f) nd = drive + (tgt - I) * (drive - lastD) / (I - lastI); else nd = drive + (tgt - I);
+        lastI = I; lastD = drive; have = true; drive = juce::jlimit (-24.0f, 24.0f, nd);
+        q.setPlayHead (nullptr);
+        if (it == 6) break;
+        // keep trimmed result of this pass for the final write
+        juce::ignoreUnused (lat);
+        out.setSize (2, len + lat, true);
+        if (it < 6) continue;
+    }
+    // trim latency and write 24-bit wav
+    OmegaProcessor q0; q0.setPlayConfigDetails (2, 2, sr, bs); q0.prepareToPlay (sr, bs); const int lat = q0.getLatencySamples();
+    juce::AudioBuffer<float> res (2, len); for (int c = 0; c < 2; ++c) res.copyFrom (c, 0, out, c, lat, len);
+    juce::File of { juce::String (argv[3]) }; of.deleteFile();
+    std::unique_ptr<juce::FileOutputStream> os (of.createOutputStream());
+    juce::WavAudioFormat wav; std::unique_ptr<juce::AudioFormatWriter> w (wav.createWriterFor (os.get(), sr, 2, 24, {}, 0));
+    if (w) { os.release(); w->writeFromAudioSampleBuffer (res, 0, len); }
+    return 0;
+}
+
 static bool actOk (const psl::act::Result& r) { return r.status == psl::act::Status::ok || r.status == psl::act::Status::offline; }
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
     if (argc > 1 && juce::String (argv[1]) == "measure") { for (int i = 2; i < argc; ++i) measure (juce::String (argv[i]).getFloatValue()); if (argc == 2) measure (0.0f); return 0; }
+    if (argc > 6 && juce::String (argv[1]) == "render") return renderFile (argc, argv);
     int fails = 0;
     auto check = [&] (bool ok, const char* what) { std::printf ("%s %s\n", ok ? "[ok]  " : "[FAIL]", what); if (! ok) ++fails; };
     const double sr = 48000; const int bs = 512;
@@ -184,6 +239,20 @@ int main (int argc, char** argv)
         std::printf ("        compare: OMEGA %.1f LUFS vs bypass heard %.1f LUFS\n", before, heard.shortTerm.load());
         check (std::abs (heard.shortTerm.load() - before) < 1.0f, "COMPARE plays the dry mix at the same loudness (±1 LU)");
         setP (p, "compare", 0.0f);
+    }
+
+    // 2b. match target started on a quiet intro: the follow-up trim brings the song's integrated loudness to the target
+    {
+        setP (p, "universe", 0.0f); setP (p, "amount", 0.5f); setP (p, "drive", 0.0f);
+        p.startLoudnessMatch();
+        for (int k = 0; k < 280 && p.isLoudMatch(); ++k) { run (6, 0.08f); pump (34); }
+        const float d0 = p.apvts.getRawParameterValue ("drive")->load();
+        const auto t0 = juce::Time::getMillisecondCounterHiRes();
+        while (juce::Time::getMillisecondCounterHiRes() - t0 < 60000.0) { run (6, 0.16f); pump (30); }
+        p.resetMeters(); run (600, 0.16f);
+        const float integ = p.getIntegrated();
+        std::printf ("        quiet intro: drive %.1f → %.1f dB, loud part integrated %.2f LUFS\n", d0, p.apvts.getRawParameterValue ("drive")->load(), integ);
+        check (std::abs (integ - (-14.0f)) < 0.8f, "match target keeps listening and fixes a quiet-intro guess (±0.8 LU)");
     }
 
     // 4. speed

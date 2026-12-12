@@ -969,7 +969,7 @@ void OmegaEditor::paint (juce::Graphics& g)
     const float tx = 64.0f + juce::GlyphArrangement::getStringWidth (display (54), "OMEGA") + 10.0f;
     text (g, fromU8 ("オメガ"), { tx, 8, 80, 22 }, jp (15), C::ink);
     tech (g, "MSTR.PRCSSR", { tx, 30, 130, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
-    tech (g, "PSL // MID.YUC // V1.3.3", { tx, 42, 140, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
+    tech (g, "PSL // MID.YUC // V1.3.4", { tx, 42, 140, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
     g.setColour (C::ink); g.fillRect (0.0f, 64.0f, R.getWidth(), 2.0f);
     auto L = R.withTrimmedTop (66).withWidth (240).reduced (12, 10);
     sectionTab (g, L.withHeight (16), "01", tr ("input"), fromU8 ("入力"), KEY);

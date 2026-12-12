@@ -336,7 +336,7 @@ public:
         laPos = 0;
         minQ.assign ((size_t) laLen * 4 + 8, { 0, 1.0f }); qHead = qTail = 0; idx = 0;
         boxBuf.assign ((size_t) laLen, 1.0f); boxSum = (double) laLen; boxPos = 0;
-        limGain = 1.0f; limEnv = 1.0f;
+        limGain = 1.0f; limEnv = 1.0f; trFast = trSlow = 0;
         for (auto& x : xo1) x.clear();
         for (auto& x : xo2) x.clear();
         for (auto& x : ap) x.clear();
@@ -344,7 +344,7 @@ public:
         for (auto& b : bandEnv) b = 0;
         for (int b = 0; b < 3; ++b) { bandLong[b] = grSlow[b] = bandGr[b] = 0; }
         for (auto& b : bandGr) b = 0;
-        for (int c = 0; c < kMaxCh; ++c) { dcBlock[c].highpass (osRate, 8.0f, 0.7071f); dcBlock[c].clear(); sideHp[0].clear(); }
+        for (int c = 0; c < kMaxCh; ++c) { dcBlock[c].set (osRate, 5.0); dcBlock[c].clear(); sideHp[0].clear(); }
         tameDet.bandpass (sr, 4200.0f, 0.9f); tameDet.clear(); broadDet = tameEnv = 0; tameGrDb = 0;
         sideHp[0].highpass (sr, 120.0f); sideHp[1].highpass (sr, 120.0f);
         punchFast = punchSlow = 0;
@@ -463,9 +463,11 @@ public:
                 float v = ch[c][i] * pg;
                 v = tameEq[c].process (v);
                 if (c == lfe) { lo[c] = v; mi[c] = hi[c] = 0; continue; }
-                float l, rest; xo1[c].split (v, l, rest);
-                float m, h; xo2[c].split (rest, m, h);
-                float la, lb; ap[c].split (l, la, lb); l = la + lb;   // phase-align the low band
+                // phase-coherent complementary split: low = LR4 low-pass, rest = input − low, so the three bands
+                // always sum back to the exact input (no crossover phase rotation, kick and bass stay locked)
+                float l, h0; xo1[c].split (v, l, h0); const float rest = v - l;
+                float m, h1; xo2[c].split (rest, m, h1); const float h = rest - m;
+                juce::ignoreUnused (h0, h1);
                 lo[c] = l; mi[c] = m; hi[c] = h;
                 bpk[0] = std::max (bpk[0], std::abs (l)); bpk[1] = std::max (bpk[1], std::abs (m)); bpk[2] = std::max (bpk[2], std::abs (h));
             }
@@ -553,10 +555,24 @@ public:
         const float dust = e.dust;
         const float limRel = std::exp (-1.0f / (0.12f * (float) osRate));
         const float limRelFast = std::exp (-1.0f / (0.035f * (float) osRate));
+        const float trAtk = std::exp (-1.0f / (0.0005f * (float) osRate)), trRelF = std::exp (-1.0f / (0.030f * (float) osRate)), trSlowC = std::exp (-1.0f / (0.040f * (float) osRate)), trSlowR = std::exp (-1.0f / (0.250f * (float) osRate));
         for (int i = 0; i < on; ++i)
         {
             float pk = 0;
             const float drive = drive0 + (drive1 - drive0) * (float) i / (float) on;
+            // transient-aware saturation: on the attack of a hit the saturator backs off, so kicks and snares
+            // keep their crack while the sustain and body still get the density (linked: mono stays mono)
+            float kEff = k, wetScale = 1.0f;
+            if (harm > 0.001f)
+            {
+                float lev = 0; for (int c = 0; c < nc; ++c) if (c != lfe) lev = std::max (lev, std::abs (os.getSample (c, i)));
+                lev *= drive;
+                trFast = lev > trFast ? trAtk * trFast + (1 - trAtk) * lev : trRelF * trFast + (1 - trRelF) * lev;
+                trSlow = lev > trSlow ? trSlowC * trSlow + (1 - trSlowC) * lev : trSlowR * trSlow + (1 - trSlowR) * lev;
+                const float tr = juce::jlimit (0.0f, 1.0f, (trFast / (trSlow + 1e-6f) - 1.1f) * 1.6f);
+                kEff = 1.0f + (k - 1.0f) * (1.0f - 0.85f * tr);
+                wetScale = 1.0f - 0.6f * tr;
+            }
             for (int c = 0; c < nc; ++c)
             {
                 float v = os.getSample (c, i) * drive;
@@ -575,8 +591,8 @@ public:
                 if (harm > 0.001f && c != lfe)
                 {
                     // tape/tube blend: asymmetric soft saturation, level-compensated
-                    const float sh = std::tanh (k * (v + asym * v * v)) / k;
-                    const float wet = 0.35f + 0.65f * harm;
+                    const float sh = std::tanh (kEff * (v + asym * v * v)) / kEff;
+                    const float wet = (0.35f + 0.65f * harm) * wetScale;
                     const float y = v + wet * (sh - v);
                     satMax = std::max (satMax, std::abs (y - v));
                     v = dcBlock[c].process (y);
@@ -731,7 +747,11 @@ private:
     double sr = 48000, osRate = 192000;
     int numCh = 2, osLog2 = 2, lfe = -1, lch = 0, rch = 1, latency = 0;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
-    Biquad eqLow[kMaxCh], eqMid[kMaxCh], eqHigh[kMaxCh], eqAir[kMaxCh], eqMatch[kMaxCh][10], subHp[kMaxCh], tameEq[kMaxCh], dcBlock[kMaxCh];
+    Biquad eqLow[kMaxCh], eqMid[kMaxCh], eqHigh[kMaxCh], eqAir[kMaxCh], eqMatch[kMaxCh][10], subHp[kMaxCh], tameEq[kMaxCh];
+    // DC blocker after the saturator: one pole in double precision (a float biquad at 8 Hz / 192 kHz is noisy
+    // and made the two channels of a mono source drift apart by up to −40 dB)
+    struct DcBlock { double x1 = 0, y1 = 0, R = 0.9997; void set (double fs, double f) { R = std::exp (-2.0 * M_PI * f / fs); } void clear() { x1 = y1 = 0; }
+                     inline float process (float x) noexcept { const double y = (double) x - x1 + R * y1; x1 = x; y1 = y; return (float) y; } } dcBlock[kMaxCh];
     Biquad tameDet, sideHp[2];
     Biquad rumble[kMaxCh][2], sunLow[kMaxCh], sunHigh[kMaxCh], warmDc[kMaxCh], dustHp[kMaxCh][4];
     float warmLp1[kMaxCh] {}, warmLp2[kMaxCh] {}, lastWarm = -1, lastRumble = -1, lastDust = -1;
@@ -749,6 +769,7 @@ private:
     std::vector<std::pair<long long, float>> minQ; long long qHead = 0, qTail = 0, idx = 0;
     std::vector<float> boxBuf; double boxSum = 0; int boxPos = 0;
     float limGain = 1, limEnv = 1;
+    float trFast = 0, trSlow = 0;   // transient-aware saturation (linked across channels)
     // dry
     std::vector<std::vector<float>> dryDelay; int dryPos = 0;
     juce::AudioBuffer<float> tmp;
