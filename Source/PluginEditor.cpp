@@ -228,7 +228,7 @@ void Galaxy::paint (juce::Graphics& g)
     }
 
     const float cx = W * 0.58f, cy = H * 0.44f;
-    const float R = juce::jmin (W * 0.28f, H * 0.34f);
+    const float R = juce::jmin (W * 0.30f, H * 0.38f);
     const float tilt = 0.40f;
     for (int b = 0; b < 3; ++b)
     {
@@ -239,41 +239,64 @@ void Galaxy::paint (juce::Graphics& g)
         juce::Path dashed; const float d[] = { 3, 5 }; juce::PathStrokeType (1.0f).createDashedStroke (dashed, e, d, 2);
         g.setColour (C::paper.withAlpha (0.28f)); g.fillPath (dashed);
         juce::Path seg; seg.addCentredArc (cx, cy, rr, rr * tilt, 0, juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi + 0.05f + grb * 2.6f, true);
-        g.setColour (oc); g.strokePath (seg, juce::PathStrokeType (4.0f, juce::PathStrokeType::mitered, juce::PathStrokeType::butt));
+        g.setColour (oc.withAlpha (0.2f)); g.strokePath (seg, juce::PathStrokeType (8.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (oc); g.strokePath (seg, juce::PathStrokeType (2.4f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         static const char* nm[3] = { "LO", "MID", "HI" };
         const float ly = cy + rr * tilt * 0.5f + 4.0f;
         g.setColour (oc); g.fillRect (cx + rr * 0.86f, ly + 5, 10.0f, 2.0f);
         tech (g, juce::String (nm[b]) + " " + juce::String (p.engine.grBand[b].load(), 1), { cx + rr * 0.86f + 14, ly, 80, 12 }, oc);
     }
+    {
+        // the galaxy itself: rendered once per Universe as real accumulated light, then tilted and turned
+        const int S = juce::jlimit (256, 640, ((int) (R * 2.3f) / 64 + 1) * 64);
+        if (gal.isNull() || galU != ui_ || galS != S)
+        {
+            static const int armsOf[] = { 2, 4, 2, 3, 2, 2 }; static const float twistOf[] = { 2.6f, 3.4f, 2.2f, 3.0f, 1.8f, 2.4f };
+            gal = om::cosmos::galaxy (S, tint, armsOf[ui_ % 6], twistOf[ui_ % 6], 40 + ui_); galU = ui_; galS = S;
+        }
+        const float spread = 1.0f + (width - 1.0f) * 1.8f;
+        const float scale = (R * 2.5f) / (float) S * (0.94f + 0.06f * energy);
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+        const float glow = juce::jmin (1.0f, 0.78f + 0.22f * amount + 0.1f * energy);
+        g.setOpacity (glow);
+        g.drawImageTransformed (gal, juce::AffineTransform::translation (-S * 0.5f, -S * 0.5f).rotated (rot * 0.6f)
+                                        .scaled (scale * spread, scale * tilt).translated (cx, cy));
+        g.setOpacity (1.0f);
+    }
     for (auto& s : stars)
     {
+        if (s.arm != 1 || s.tw < 5.5f) continue;                       // only a few foreground stars twinkle on top
         const float spread = 1.0f + (width - 1.0f) * 1.8f;
         const float ang = s.a + rot * (1.2f - s.r * 0.7f);
         const float rr = s.r * R * (0.95f + 0.1f * energy);
         const float x = cx + std::cos (ang) * rr * spread, y = cy + std::sin (ang) * rr * tilt + s.z * R;
-        const bool on = std::sin (time * 1.7f + s.tw) > -0.6f + 0.8f * (1.0f - energy);
-        if (! on) continue;
-        const float sz = s.r < 0.2f ? 3.0f : (s.z > 0.025f ? 2.0f : 1.5f);
-        g.setColour (s.arm == 0 ? tint : (s.r < 0.25f ? C::paper : C::paper.withAlpha (0.75f)));
-        if (s.arm == 1 && s.tw > 6.0f) { g.fillRect (x - 3, y, 7.0f, 1.0f); g.fillRect (x, y - 3, 1.0f, 7.0f); }
-        else g.fillRect (x, y, sz, sz);
+        const float tw = 0.5f + 0.5f * std::sin (time * 1.7f + s.tw * 3.0f);
+        g.setColour (C::paper.withAlpha (0.25f + 0.6f * tw * (0.4f + 0.6f * energy)));
+        g.fillRect (x - 2.5f, y - 0.4f, 5.0f, 0.8f); g.fillRect (x - 0.4f, y - 2.5f, 0.8f, 5.0f);
     }
     const float core = R * 0.15f;
     if (const float wv = p.apvts.getRawParameterValue ("warmth")->load(); wv > 0.002f)
     {
         // the Sun lives in the galaxy's core: brighter = warmer
-        const float hr = core * (2.0f + 3.0f * wv);
-        const juce::Colour sc = juce::Colour (0xfffff1b8).interpolatedWith (juce::Colour (0xffff7a1c), std::pow (wv, 0.8f));
-        juce::ColourGradient hg (sc.withAlpha (0.55f * std::sqrt (wv)), cx, cy, sc.withAlpha (0.0f), cx + hr, cy, true);
-        g.setGradientFill (hg); g.fillEllipse (cx - hr, cy - hr * 0.7f, hr * 2, hr * 1.4f);
+        const int SS = juce::jlimit (64, 256, ((int) (core * 5.0f) / 32 + 1) * 32);
+        if (sunImg.isNull() || sunS != SS || std::abs (sunV - wv) > 0.04f)
+        { sunImg = om::cosmos::sunDisc (SS / 3, wv); corImg = om::cosmos::corona (SS, (float) SS / 6.0f, wv); sunS = SS; sunV = wv; }
+        const float k = core * (0.55f + 0.35f * wv) / ((float) SS / 6.0f);
+        g.setOpacity (juce::jmin (1.0f, 0.35f + wv));
+        g.drawImageTransformed (corImg, juce::AffineTransform::translation (-SS * 0.5f, -SS * 0.5f).rotated (time * 0.03f).scaled (k, k * 0.62f).translated (cx, cy));
+        juce::ColourGradient hg (juce::Colours::white.withAlpha (0.9f), cx, cy, juce::Colour (0xffffa040).withAlpha (0.0f), cx + core * 0.9f, cy, true);
+        g.setGradientFill (hg); g.fillEllipse (cx - core * 0.9f, cy - core * 0.56f, core * 1.8f, core * 1.12f);
+        g.setOpacity (1.0f);
     }
-    g.setColour (C::paper); g.fillEllipse (cx - core, cy - core * 0.62f, core * 2, core * 1.24f);
-    const int rings = 1 + (int) (sat * 4.0f);
-    for (int i = 1; i <= rings; ++i) { const float rr = core * (1.0f + 0.28f * (float) i); g.setColour (C::paper.withAlpha (0.5f / (float) i)); g.drawEllipse (cx - rr, cy - rr * 0.62f, rr * 2, rr * 1.24f, 1.0f); }
-    const float eh = core * (0.35f + 0.13f * juce::jmin (gr, 8.0f));
-    g.setColour (C::ink); g.fillEllipse (cx - eh, cy - eh * 0.62f, eh * 2, eh * 1.24f);
-    if (gr > 0.05f) { g.setColour (KEY); g.drawEllipse (cx - eh - 2, cy - eh * 0.62f - 2, eh * 2 + 4, eh * 1.24f + 4, 2.0f); }
-
+    // the event horizon: grows with limiting; a photon ring lights up when the limiter works
+    const float eh = core * (0.22f + 0.12f * juce::jmin (gr, 8.0f));
+    if (gr > 0.05f)
+    {
+        juce::ColourGradient pr (KEY.withAlpha (0.0f), cx, cy, KEY.withAlpha (0.0f), cx + eh * 2.2f, cy, true);
+        pr.addColour (0.42, KEY.withAlpha (0.0f)); pr.addColour (0.5, KEY.withAlpha (juce::jmin (0.9f, 0.3f + gr * 0.12f))); pr.addColour (0.7, KEY.withAlpha (0.0f));
+        g.setGradientFill (pr); g.fillEllipse (cx - eh * 2.2f, cy - eh * 2.2f * 0.62f, eh * 4.4f, eh * 4.4f * 0.62f);
+        g.setColour (juce::Colours::black); g.fillEllipse (cx - eh, cy - eh * 0.62f, eh * 2, eh * 1.24f);
+    }
     {
         const float rr = R * 1.18f, ry = rr * 0.56f;
         for (int i = 0; i <= 20; ++i)
@@ -285,8 +308,13 @@ void Galaxy::paint (juce::Graphics& g)
             g.drawLine (cx + sx * rr, cy + sy * ry, cx + sx * (rr + l), cy + sy * (ry + l * 0.56f), 1.0f);
             if (i % 5 == 0) tech (g, juce::String (i * 5), { cx + sx * (rr + 22) - 14, cy + sy * (ry + 14) - 6, 28, 12 }, C::grey, juce::Justification::centred, 8);
         }
+        juce::Path trk; trk.addCentredArc (cx, cy, rr - 4, ry - 4, 0, -2.4f, 2.4f, true);
+        g.setColour (C::paper.withAlpha (0.08f)); g.strokePath (trk, juce::PathStrokeType (2.0f));
         juce::Path val; val.addCentredArc (cx, cy, rr - 4, ry - 4, 0, -2.4f, -2.4f + 4.8f * amount, true);
-        g.setColour (tint); g.strokePath (val, juce::PathStrokeType (6.0f, juce::PathStrokeType::mitered, juce::PathStrokeType::butt));
+        g.setColour (tint.withAlpha (0.18f)); g.strokePath (val, juce::PathStrokeType (10.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.setColour (tint); g.strokePath (val, juce::PathStrokeType (2.8f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        { const float ae = -2.4f + 4.8f * amount; const float tx = cx + std::sin (ae) * (rr - 4), ty = cy - std::cos (ae) * (ry - 4);
+          g.setColour (juce::Colours::white); g.fillEllipse (tx - 3.5f, ty - 3.5f, 7.0f, 7.0f); g.setColour (tint); g.drawEllipse (tx - 5.5f, ty - 5.5f, 11.0f, 11.0f, 1.2f); }
     }
 
     {
@@ -470,80 +498,87 @@ void SunDial::paint (juce::Graphics& g)
     const float v = value;
     g.setColour (C::ink2); g.fillRect (r); g.setColour (C::rule); g.drawRect (r, 1.0f);
     auto cap = r.removeFromBottom (34);
-    const float cx = r.getCentreX(), cy = r.getCentreY() + 4, R = juce::jmin (r.getWidth(), r.getHeight()) * 0.20f;
-    // colour temperature: 6500 K pale → 2400 K deep amber. Brighter = warmer.
-    const juce::Colour pale (0xfffff1b8), amber (0xffff7a1c);
-    const juce::Colour sunC = pale.interpolatedWith (amber, std::pow (v, 0.8f));
+    const float cx = r.getCentreX(), cy = r.getCentreY() + 4, R = juce::jmin (r.getWidth(), r.getHeight()) * 0.21f;
+    const auto kc = om::cosmos::kelvin (6200.0f - 3600.0f * v);
+    const juce::Colour sunC = juce::Colour::fromFloatRGBA (kc.r, kc.g, kc.b, 1.0f);
+    // photographic sky objects, rendered once per size / per 4 % of warmth
+    const int D = juce::jmax (16, (int) (R * 4.0f));                 // 2× supersampled for crisp Retina edges
+    if (cacheD != D || moonImg.isNull()) { moonImg = om::cosmos::moon (D); cacheD = D; cacheV = -1; }
+    const float vq = std::round (v * 25.0f) / 25.0f;
+    if (v > 0.002f && (disc.isNull() || std::abs (cacheV - vq) > 0.001f))
+    {
+        disc = om::cosmos::sunDisc (D, vq);
+        cor = om::cosmos::corona (D * 3 / 2, (float) D * 0.25f, vq);     // soft light: half resolution is plenty
+        cacheV = vq;
+    }
     {
         juce::Graphics::ScopedSaveState ss (g); g.reduceClipRegion (r.reduced (1).toNearestInt());
-        // sky
-        juce::ColourGradient sky (juce::Colour (0xff0d1222).interpolatedWith (juce::Colour (0xff2a1408), v), cx, cy, juce::Colour (0xff0b0b0c), cx, r.getY(), true);
+        // sky: deep night → warm dusk as the Sun brightens
+        juce::ColourGradient sky (juce::Colour (0xff0b1020).interpolatedWith (juce::Colour (0xff2b1407), std::pow (v, 0.7f)), cx, cy,
+                                  juce::Colour (0xff070708), cx, r.getY() - r.getHeight() * 0.2f, true);
         g.setGradientFill (sky); g.fillRect (r);
         juce::Random rnd (5);
-        for (int i = 0; i < 40; ++i)
+        for (int i = 0; i < 60; ++i)
         {
-            const float sx = r.getX() + rnd.nextFloat() * r.getWidth(), sy = r.getY() + rnd.nextFloat() * r.getHeight();
-            const float tw = 0.5f + 0.5f * std::sin (t * (0.8f + rnd.nextFloat()) + (float) i);
-            g.setColour (C::paper.withAlpha ((1.0f - v) * 0.6f * tw)); g.fillRect (sx, sy, 1.2f, 1.2f);
+            const float sx = r.getX() + rnd.nextFloat() * r.getWidth(), sy = r.getY() + rnd.nextFloat() * r.getHeight(), mag = rnd.nextFloat();
+            const float tw = 0.6f + 0.4f * std::sin (t * (0.7f + rnd.nextFloat()) + (float) i);
+            g.setColour (C::paper.withAlpha ((1.0f - std::pow (v, 0.5f)) * (0.15f + 0.6f * mag * mag) * tw));
+            g.fillEllipse (sx, sy, 0.8f + mag * 1.2f, 0.8f + mag * 1.2f);
         }
-        // value ring
+        // value ring: a fine engraved scale with a lit arc
         const float ringR = R * 2.05f, a0 = -2.35f, a1 = 2.35f;
+        const juce::Point<float> o (cx, cy);
+        for (int i = 0; i <= 40; ++i)
+        {
+            const float a = a0 + (a1 - a0) * (float) i / 40.0f; const bool major = i % 10 == 0;
+            const auto q1 = o.getPointOnCircumference (ringR + 4, a), q2 = o.getPointOnCircumference (ringR + (major ? 11.0f : 7.0f), a);
+            g.setColour ((float) i / 40.0f <= v + 0.001f && v > 0.002f ? sunC.withAlpha (0.9f) : C::grey.withAlpha (major ? 0.7f : 0.35f));
+            g.drawLine (q1.x, q1.y, q2.x, q2.y, major ? 1.3f : 0.9f);
+        }
         juce::Path track; track.addCentredArc (cx, cy, ringR, ringR, 0, a0, a1, true);
-        g.setColour (juce::Colours::black.withAlpha (0.6f)); g.strokePath (track, juce::PathStrokeType (4.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        for (int i = 0; i <= 10; ++i) { const float a = a0 + (a1 - a0) * (float) i / 10.0f; const auto q1 = juce::Point<float> (cx, cy).getPointOnCircumference (ringR + 5, a), q2 = juce::Point<float> (cx, cy).getPointOnCircumference (ringR + (i % 5 ? 8.0f : 11.0f), a); g.setColour (C::grey.withAlpha (0.6f)); g.drawLine (q1.x, q1.y, q2.x, q2.y, 1.0f); }
+        g.setColour (juce::Colours::black.withAlpha (0.65f)); g.strokePath (track, juce::PathStrokeType (3.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         if (v > 0.002f)
         {
             juce::Path val; val.addCentredArc (cx, cy, ringR, ringR, 0, a0, a0 + (a1 - a0) * v, true);
-            g.setColour (sunC.withAlpha (0.25f)); g.strokePath (val, juce::PathStrokeType (10.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-            g.setColour (sunC); g.strokePath (val, juce::PathStrokeType (3.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (sunC.withAlpha (0.22f)); g.strokePath (val, juce::PathStrokeType (9.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            g.setColour (sunC); g.strokePath (val, juce::PathStrokeType (2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+            const auto tip = o.getPointOnCircumference (ringR, a0 + (a1 - a0) * v);
+            g.setColour (juce::Colours::white); g.fillEllipse (tip.x - 2.2f, tip.y - 2.2f, 4.4f, 4.4f);
         }
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
         if (v > 0.002f)
         {
-            // corona
-            const float cr = R * (1.5f + 1.6f * v);
-            juce::ColourGradient co (sunC.withAlpha (0.55f * std::sqrt (v)), cx, cy, sunC.withAlpha (0.0f), cx + cr, cy, true);
-            g.setGradientFill (co); g.fillEllipse (cx - cr, cy - cr, cr * 2, cr * 2);
-            // rays, slowly turning
-            const int nr = 16;
-            for (int i = 0; i < nr; ++i)
-            {
-                const float a = t * 0.12f + juce::MathConstants<float>::twoPi * (float) i / (float) nr;
-                const float len = R * (0.18f + (i % 2 ? 0.45f : 0.75f) * v) * (1.0f + 0.06f * std::sin (t * 2.0f + (float) i));
-                const auto base = juce::Point<float> (cx, cy);
-                juce::Path ray;
-                ray.startNewSubPath (base.getPointOnCircumference (R * 1.12f, a - 0.09f));
-                ray.lineTo (base.getPointOnCircumference (R * 1.12f + len, a));
-                ray.lineTo (base.getPointOnCircumference (R * 1.12f, a + 0.09f)); ray.closeSubPath();
-                g.setColour (sunC.withAlpha (0.35f + 0.6f * v)); g.fillPath (ray);
-            }
-            // disc
-            juce::ColourGradient d (juce::Colours::white, cx - R * 0.25f, cy - R * 0.3f, sunC.darker (0.15f * v), cx + R, cy + R, true);
-            d.addColour (0.45, sunC.brighter (0.2f));
-            g.setGradientFill (d); g.fillEllipse (cx - R, cy - R, R * 2, R * 2);
+            // corona breathes and turns very slowly; the disc sits on top
+            const float k = (R * 1.0f) / ((float) D * 0.5f);
+            g.setOpacity (juce::jmin (1.0f, 0.45f + 0.8f * v));
+            g.drawImageTransformed (cor, juce::AffineTransform::translation (-(float) cor.getWidth() * 0.5f, -(float) cor.getHeight() * 0.5f).rotated (t * 0.02f).scaled (k * 2.0f).translated (cx, cy));
+            g.setOpacity (0.35f * v);
+            g.drawImageTransformed (cor, juce::AffineTransform::translation (-(float) cor.getWidth() * 0.5f, -(float) cor.getHeight() * 0.5f).rotated (-t * 0.013f + 1.3f).scaled (k * 2.0f).translated (cx, cy));
+            g.setOpacity (1.0f);
+            g.drawImageTransformed (disc, juce::AffineTransform::translation (-D * 0.5f, -D * 0.5f).scaled (k).translated (cx, cy));
         }
-        // the moon: lit at zero; as warmth rises it turns into the eclipse shadow sliding away
+        // the Moon: full at zero; as warmth rises it becomes the eclipse shadow sliding off the Sun
         const float slide = juce::jlimit (0.0f, 1.0f, v / 0.28f);
         if (slide < 1.0f)
         {
-            const float mx = cx - slide * R * 2.3f, my = cy + slide * R * 0.4f;
+            const float mx = cx - slide * R * 2.4f, my = cy + slide * R * 0.35f;
+            const float k = (R * 1.0f) / ((float) D * 0.5f);
             if (v <= 0.002f)
             {
-                juce::ColourGradient mg (juce::Colour (0xffeef1f8), mx - R * 0.4f, my - R * 0.4f, juce::Colour (0xff8a93a8), mx + R, my + R, true);
-                g.setColour (juce::Colour (0xff9fb3e0).withAlpha (0.18f)); g.fillEllipse (mx - R * 1.5f, my - R * 1.5f, R * 3, R * 3);
-                g.setGradientFill (mg); g.fillEllipse (mx - R, my - R, R * 2, R * 2);
-                g.setColour (juce::Colour (0xff6d7690).withAlpha (0.55f));
-                for (auto cr : { juce::Point<float> (-0.35f, -0.2f), juce::Point<float> (0.3f, 0.25f), juce::Point<float> (0.05f, -0.5f), juce::Point<float> (-0.2f, 0.45f) })
-                { const float s = R * (0.12f + 0.08f * std::abs (cr.x)); g.fillEllipse (mx + cr.x * R - s, my + cr.y * R - s, s * 2, s * 2); }
-                // terminator: a soft crescent shadow
-                juce::Path sh; sh.addEllipse (mx - R, my - R, R * 2, R * 2);
-                juce::ColourGradient tg (juce::Colours::transparentBlack, mx - R * 0.2f, my, juce::Colours::black.withAlpha (0.55f), mx + R, my, false);
-                g.setGradientFill (tg); g.fillPath (sh);
+                juce::ColourGradient halo (juce::Colour (0xffbfd0ff).withAlpha (0.20f), mx, my, juce::Colour (0xffbfd0ff).withAlpha (0.0f), mx + R * 1.9f, my, true);
+                g.setGradientFill (halo); g.fillEllipse (mx - R * 1.9f, my - R * 1.9f, R * 3.8f, R * 3.8f);
+                g.drawImageTransformed (moonImg, juce::AffineTransform::translation (-D * 0.5f, -D * 0.5f).scaled (k).translated (mx, my));
             }
-            else { g.setColour (juce::Colour (0xff0c0c10)); g.fillEllipse (mx - R * 1.02f, my - R * 1.02f, R * 2.04f, R * 2.04f); }
+            else
+            {
+                // eclipse: the dark limb, with the corona's light bending round it (a thin bright rim = diamond ring)
+                g.setColour (juce::Colour (0xff09090c)); g.fillEllipse (mx - R * 1.01f, my - R * 1.01f, R * 2.02f, R * 2.02f);
+                g.setColour (sunC.withAlpha (0.35f * (1.0f - slide))); g.drawEllipse (mx - R * 1.02f, my - R * 1.02f, R * 2.04f, R * 2.04f, 1.0f);
+            }
         }
     }
     // caption
-    const int kelvin = 6500 - juce::roundToInt (v * 4100.0f / 100.0f) * 100;
+    const int kelvin = 6200 - juce::roundToInt (v * 36.0f) * 100;
     text (g, upper (tr ("sun")), cap.removeFromTop (17).reduced (8, 0), ui (13.0f), C::paper, juce::Justification::centred);
     text (g, v < 0.005f ? upper (tr ("moon")) + "  ·  0 %" : juce::String (juce::roundToInt (v * 100)) + " %  ·  " + juce::String (kelvin) + " K",
           cap.reduced (8, 0), mono (11.0f, true), v < 0.005f ? C::grey : sunC, juce::Justification::centred);
@@ -930,7 +965,7 @@ void OmegaEditor::paint (juce::Graphics& g)
     const float tx = 64.0f + juce::GlyphArrangement::getStringWidth (display (54), "OMEGA") + 10.0f;
     text (g, fromU8 ("オメガ"), { tx, 8, 80, 22 }, jp (15), C::ink);
     tech (g, "MSTR.PRCSSR", { tx, 30, 130, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
-    tech (g, "PSL // MID.YUC // V1.3", { tx, 42, 140, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
+    tech (g, "PSL // MID.YUC // V1.3.1", { tx, 42, 140, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
     g.setColour (C::ink); g.fillRect (0.0f, 64.0f, R.getWidth(), 2.0f);
     auto L = R.withTrimmedTop (66).withWidth (240).reduced (12, 10);
     sectionTab (g, L.withHeight (16), "01", tr ("input"), fromU8 ("入力"), KEY);

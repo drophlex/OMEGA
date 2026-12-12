@@ -72,6 +72,10 @@ inline const Universe kUniverses[] = {
     { "Pure Light", "Luz pura", "Transparent mastering", "Mastering transparente", 0.0f, 0.0f, 0.0f, 0.3f, 0.30f, 30.f, 200.f, 0.0f, 0.05f, 0.0f, 0.10f, 0.25f, 0xffe8ecff },
 };
 inline constexpr int kNumUniverses = (int) (sizeof (kUniverses) / sizeof (kUniverses[0]));
+// Loudness calibration (LU added by each Universe at 50 % and 100 %), measured with Tests/OmegaTest measure
+// on a full-band programme at the −18 LUFS sweet spot. The engine removes it, so switching Universes or moving
+// the galaxy never fools your ears with "louder = better": you hear only the character.
+inline constexpr float kLoudCal[][2] = { { 0.06f, -0.05f }, { 0.64f, 1.05f }, { 0.35f, 0.40f }, { 0.11f, -0.15f }, { 0.12f, -0.27f }, { -0.12f, -0.24f } };
 
 // Settings the processor computes once per block from parameters
 struct Settings
@@ -310,6 +314,7 @@ public:
         for (auto& x : ap) x.clear();
         for (int c = 0; c < kMaxCh; ++c) { xo1[c].set (sr, 150.0f); xo2[c].set (sr, 3000.0f); ap[c].set (sr, 3000.0f); }
         for (auto& b : bandEnv) b = 0;
+        for (int b = 0; b < 3; ++b) { bandLong[b] = grSlow[b] = bandGr[b] = 0; }
         for (auto& b : bandGr) b = 0;
         for (int c = 0; c < kMaxCh; ++c) { dcBlock[c].highpass (osRate, 8.0f, 0.7071f); dcBlock[c].clear(); sideHp[0].clear(); }
         tameDet.bandpass (sr, 4200.0f, 0.9f); tameDet.clear(); broadDet = tameEnv = 0; tameGrDb = 0;
@@ -387,7 +392,8 @@ public:
         const float pfA = std::exp (-1.0f / (0.0008f * (float) sr)), pfR = std::exp (-1.0f / (0.05f * (float) sr));
         const float psA = std::exp (-1.0f / (0.02f * (float) sr)), psR = std::exp (-1.0f / (0.2f * (float) sr));
         const float tA = std::exp (-1.0f / (0.004f * (float) sr)), tR = std::exp (-1.0f / (0.08f * (float) sr));
-        static constexpr float thrBase[3] = { -18.0f, -21.0f, -25.0f };
+        static constexpr float thrOff[3] = { 0.0f, 0.5f, 1.5f };          // dB above the band's long-term peak power
+        const float longC = std::exp (-1.0f / (2.5f * (float) sr)), fastLongC = std::exp (-1.0f / (0.15f * (float) sr)), slowC = std::exp (-1.0f / (1.2f * (float) sr));
         static constexpr float ratioMax[3] = { 3.0f, 2.6f, 2.8f };
         float bandGrMin[3] { 0, 0, 0 }, tameMax = 0, punchMax = 0;
         float* ch[kMaxCh] {}; for (int c = 0; c < nc; ++c) ch[c] = buf.getWritePointer (c);
@@ -438,20 +444,31 @@ public:
             float bg[3];
             for (int b = 0; b < 3; ++b)
             {
+                // program-adaptive glue: the threshold rides a few dB above the band's own long-term level,
+                // so every genre, mix balance and input level gets the same amount of glue for the same setting
                 bandEnv[b] = detC * bandEnv[b] + (1 - detC) * bpk[b] * bpk[b];
+                { const float lc = bandLong[b] < 0.25f * bandEnv[b] ? fastLongC : longC; bandLong[b] = lc * bandLong[b] + (1 - lc) * bpk[b] * bpk[b]; }
                 const float lvl = 10.0f * std::log10 (bandEnv[b] + 1e-12f);
-                const float thr = thrBase[b] + (1.0f - glueAmt) * 14.0f;
+                const float ref = 10.0f * std::log10 (bandLong[b] + 1e-12f);
+                const float thr = juce::jlimit (-60.0f, -3.0f, ref + thrOff[b] - glueAmt * 10.0f);
                 const float ratio = 1.0f + (ratioMax[b] - 1.0f) * glueAmt;
                 const float knee = 8.0f, ov = lvl - thr;
                 float gr = 0;
-                if (ov > knee * 0.5f) gr = -(ov) * (1 - 1 / ratio);
-                else if (ov > -knee * 0.5f) gr = -(1 - 1 / ratio) * (ov + knee * 0.5f) * (ov + knee * 0.5f) / (2 * knee);
+                if (glueAmt > 0.001f && ref > -80.0f)
+                {
+                    if (ov > knee * 0.5f) gr = -(ov) * (1 - 1 / ratio);
+                    else if (ov > -knee * 0.5f) gr = -(1 - 1 / ratio) * (ov + knee * 0.5f) * (ov + knee * 0.5f) / (2 * knee);
+                }
                 // program-dependent release: faster when the band is far over threshold
                 const float rc = gr < bandGr[b] ? atkC : (relC * (1.0f - 0.4f * sat01 (-bandGr[b] / 12.0f)));
                 bandGr[b] = rc * bandGr[b] + (1 - rc) * gr;
                 bandGrMin[b] = std::min (bandGrMin[b], bandGr[b]);
-                const float makeup = (1 - 1 / ratio) * juce::jmax (0.0f, -thr - 12.0f) * 0.18f * glueAmt;
-                bg[b] = dbToGain (bandGr[b] + makeup);
+#ifdef OM_DEBUG_GLUE
+                if (b == 0 && (++dbgN % 96000) == 0) std::printf ("DBG lvl %.1f ref %.1f thr %.1f gr %.2f glue %.2f atk %.1f\n", lvl, ref, thr, bandGr[b], glueAmt, e.atk);
+#endif
+                // auto makeup = most of the band's average reduction: glue changes dynamics, not the tonal balance
+                grSlow[b] = slowC * grSlow[b] + (1 - slowC) * bandGr[b];
+                bg[b] = dbToGain (bandGr[b] - 0.85f * grSlow[b]);
             }
             for (int c = 0; c < nc; ++c) ch[c][i] = c == lfe ? lo[c] : lo[c] * bg[0] + mi[c] * bg[1] + hi[c] * bg[2];
         }
@@ -490,7 +507,7 @@ public:
         // ── 4. oversampled harmonics + clipper + true-peak-aware lookahead limiter ──
         const float harm = e.harm;
         const float clipAmt = e.clip;
-        const float drive1 = dbToGain (s.driveDb), drive0 = lastDrive < 0 ? drive1 : lastDrive; lastDrive = drive1;
+        const float drive1 = dbToGain (s.driveDb + eff.comp), drive0 = lastDrive < 0 ? drive1 : lastDrive; lastDrive = drive1;
         const float ceiling = dbToGain (s.ceilingDb - 0.25f);              // margin for the downsampling filter
         const float clipThr = ceiling * (1.0f + (1.0f - clipAmt) * 1.2f);
         juce::dsp::AudioBlock<float> block (buf.getArrayOfWritePointers(), (size_t) nc, (size_t) n);
@@ -600,7 +617,7 @@ private:
     }
 
     // effective amounts (Universe × OMEGA amount + user offsets), smoothed between blocks
-    struct Eff { float low, mid, high, air, tame, punch, glue, atk, rel, width, harm, clip, warm, dust; };
+    struct Eff { float low, mid, high, air, tame, punch, glue, atk, rel, width, harm, clip, warm, dust, comp; };
     Eff eff {}; bool effInit = false;
     float lastInG = -1, lastOutG = -1, lastDrive = -1;
 
@@ -610,14 +627,19 @@ private:
         const float a = s.amount;
         Eff t;
         t.low = U.low * a + s.low; t.mid = U.mid * a + s.mid; t.high = U.high * a + s.high; t.air = U.air * a + s.air;
-        t.tame  = sat01 (U.tame * (0.4f + 0.6f * a) + s.tame * 0.5f);
+        t.tame  = sat01 (U.tame * a + s.tame * 0.5f);                       // amount 0 = clean
         t.punch = juce::jlimit (0.0f, 1.0f, U.punch * a + s.punch * 0.5f);
-        t.glue  = juce::jlimit (0.0f, 1.0f, U.glue * (0.3f + 0.7f * a) + s.glue * 0.4f);
+        t.glue  = juce::jlimit (0.0f, 1.0f, U.glue * a + s.glue * 0.4f);
         t.atk = U.attackMs; t.rel = U.releaseMs;
         t.width = juce::jlimit (-1.0f, 1.0f, U.width * a + s.width * 0.6f);
         t.harm  = juce::jlimit (0.0f, 1.0f, U.harmonics * a + s.harmonics * 0.5f);
         t.clip  = juce::jlimit (0.0f, 1.0f, U.clip * a + s.clip * 0.5f);
         t.warm  = sat01 (s.warmth); t.dust = sat01 (s.stardust);
+        {
+            const float g50 = kLoudCal[juce::jlimit (0, kNumUniverses - 1, s.universe)][0], g100 = kLoudCal[juce::jlimit (0, kNumUniverses - 1, s.universe)][1];
+            const float B = 2.0f * (g100 - 2.0f * g50), A = g100 - B;
+            t.comp = -(A * a + B * a * a);
+        }
         if (! effInit) { eff = t; effInit = true; return; }
         const float k = 1.0f - std::exp (-(float) n / (0.06f * (float) sr));
         float* d = &eff.low; const float* src = &t.low;
@@ -683,7 +705,7 @@ private:
     float warmLp1[kMaxCh] {}, warmLp2[kMaxCh] {}, lastWarm = -1, lastRumble = -1, lastDust = -1;
     Biquad dustShelf[kMaxCh];
     LR4 xo1[kMaxCh], xo2[kMaxCh], ap[kMaxCh];
-    float bandEnv[3] {}, bandGr[3] {};
+    float bandEnv[3] {}, bandGr[3] {}, bandLong[3] {}, grSlow[3] {}; long dbgN = 0;
     float tameEnv = 0, broadDet = 0, tameGrDb = 0, tameApplied = 0;
     float punchFast = 0, punchSlow = 0;
     float widthSm = 1.0f, corrN = 0, corrD1 = 1e-9f, corrD2 = 1e-9f;

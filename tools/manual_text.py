@@ -92,6 +92,8 @@ EN = {
 <tr><td><b>Event Horizon</b></td><td>Dark, vintage, heavy</td><td>Lo-fi, dark techno, IDM, analog-style mixes — top end goes down, saturation up. Good when you always pull the highs down.</td></tr>
 <tr><td><b>Pure Light</b></td><td>Transparent mastering</td><td>Acoustic, jazz, classical, ambient, or when the mix is already finished and only needs loudness.</td></tr></table>
 <p>The Universe is a <b>starting point</b>: the Advanced controls add to it (0 = the Universe's own setting), so you can change Universe without losing your tweaks.</p>
+<h3>Measured, not guessed</h3>
+<p>Every Universe was measured at 0, 25, 50, 75 and 100 % on full-band programme at the −18 LUFS sweet spot (loudness, true peak, PLR, tone slope, glue per band). Each one is <b>level-matched within ±0.1 LU</b>: changing Universe or turning the galaxy never sounds "better" just because it got louder — you hear only the character. Loudness is set by Target / Loudness. At <b>0 %</b> OMEGA is clean (only the ceiling protects you); at 100 % the glue ranges from ≈ 0.5 dB (Pure Light) to ≈ 3 dB (Supernova) and adapts to each mix's own band balance, so a bass-heavy track and an acoustic one get the same amount of glue.</p>
 """},
 {"title": "Input and loudness", "html": """
 <h3>Gain staging</h3>
@@ -150,7 +152,7 @@ EN = {
 <img class="shot" style="width:54%;display:block;margin:0 auto" src="{{omega_pro.png}}"><div class="cap">ADVANCED › <b>PRO</b>: the Sun, Magic, Stardust, Character, Derumble and your signatures.</div>
 <p>OMEGA already sounds finished with a Universe and the galaxy. PRO is where you make it <b>yours</b>.</p>
 <table><tr><th style="width:22%">Control</th><th style="width:16%">Range</th><th>What it does</th></tr>
-<tr><td><b>☀ Sun · warmth</b></td><td>moon · 0 – 100 %</td><td>Drag the sun up: the brighter it shines, the warmer the sound (low-mid bloom, a softer top and tube-style even harmonics of the body). At zero it turns into the <b>moon</b>: off. The readout shows the colour temperature, from 6500 K to 2400 K.</td></tr>
+<tr><td><b>☀ Sun · warmth</b></td><td>moon · 0 – 100 %</td><td>Drag the sun up: the brighter it shines, the warmer the sound (low-mid bloom, a softer top and tube-style even harmonics of the body). At zero it turns into the <b>moon</b>: off. The readout shows the colour temperature, from 6200 K to 2600 K.</td></tr>
 <tr><td><b>Magic · de-click</b></td><td>off · 0 – 100 %</td><td>Finds clicks and pops (vinyl rips, edits, digital glitches) and repairs only those 1.5 ms around each one. Kicks, snares and hats are left alone. Each repair flashes a spark on the record and is counted.</td></tr>
 <tr><td><b>✦ Stardust</b></td><td>0 – 100 %</td><td>Air for cymbals and hats: a clean air shelf plus new harmonics above 11 kHz from the band above 7 kHz. Shimmer without harshness (Tame still watches).</td></tr>
 <tr><td><b>Character</b></td><td>tube −100 … +100 tape</td><td>Colour of the Harmonics stage: <b>tube</b> = even, round, warm; <b>tape</b> = odd, denser, softer top.</td></tr>
@@ -294,6 +296,8 @@ ES = {
 <tr><td><b>Horizonte</b></td><td>Oscuro, vintage, pesado</td><td>Lo-fi, techno oscuro, IDM, mezclas analógicas: bajan los agudos, sube la saturación. Ideal si siempre bajas agudos.</td></tr>
 <tr><td><b>Luz pura</b></td><td>Mastering transparente</td><td>Acústico, jazz, clásico, ambient, o cuando la mezcla ya está terminada y solo necesita volumen.</td></tr></table>
 <p>El Universo es un <b>punto de partida</b>: los controles Avanzados se suman a él (0 = el ajuste propio del Universo), así que puedes cambiar de Universo sin perder tus ajustes.</p>
+<h3>Medido, no adivinado</h3>
+<p>Cada Universo se midió al 0, 25, 50, 75 y 100 % con un programa de banda completa en la zona ideal de −18 LUFS (volumen, pico real, PLR, pendiente tonal y compresión por banda). Todos quedan <b>igualados en volumen a ±0.1 LU</b>: cambiar de Universo o girar la galaxia nunca suena "mejor" solo por sonar más fuerte; escuchas únicamente el carácter. El volumen lo pone el Objetivo / Volumen. Al <b>0 %</b> OMEGA queda limpio (solo el techo te protege); al 100 % el pegamento va de ≈ 0.5 dB (Luz pura) a ≈ 3 dB (Supernova) y se adapta al balance de cada mezcla, así que un track con mucho bajo y uno acústico reciben la misma cantidad.</p>
 """},
 {"title": "Entrada y volumen", "html": """
 <h3>Ganancia de entrada</h3>
@@ -352,7 +356,7 @@ ES = {
 <img class="shot" style="width:54%;display:block;margin:0 auto" src="{{omega_pro.png}}"><div class="cap">AVANZADO › <b>PRO</b>: el Sol, Magia, Polvo estelar, Carácter, Anti-retumbe y tus firmas.</div>
 <p>OMEGA ya suena terminado con un Universo y la galaxia. PRO es donde lo haces <b>tuyo</b>.</p>
 <table><tr><th style="width:22%">Control</th><th style="width:16%">Rango</th><th>Qué hace</th></tr>
-<tr><td><b>☀ Sol · calidez</b></td><td>luna · 0 – 100 %</td><td>Arrastra el sol hacia arriba: entre más brilla, más cálido el sonido (cuerpo en medios-graves, agudos más suaves y armónicos pares de bulbo). En cero se vuelve la <b>luna</b>: apagado. La lectura muestra la temperatura de color, de 6500 K a 2400 K.</td></tr>
+<tr><td><b>☀ Sol · calidez</b></td><td>luna · 0 – 100 %</td><td>Arrastra el sol hacia arriba: entre más brilla, más cálido el sonido (cuerpo en medios-graves, agudos más suaves y armónicos pares de bulbo). En cero se vuelve la <b>luna</b>: apagado. La lectura muestra la temperatura de color, de 6200 K a 2600 K.</td></tr>
 <tr><td><b>Magia · quita clics</b></td><td>apagado · 0 – 100 %</td><td>Encuentra clics y pops (vinil, cortes de edición, fallas digitales) y repara solo los 1.5 ms alrededor de cada uno. Bombos, tarolas y hi-hats no se tocan. Cada reparación hace brillar una chispa en el disco y se cuenta.</td></tr>
 <tr><td><b>✦ Polvo estelar</b></td><td>0 – 100 %</td><td>Aire para platillos y hi-hats: un realce de aire limpio más armónicos nuevos arriba de 11 kHz a partir de la banda de 7 kHz. Brillo sin aspereza (Domar sigue vigilando).</td></tr>
 <tr><td><b>Carácter</b></td><td>bulbo −100 … +100 cinta</td><td>Color de la etapa de Armónicos: <b>bulbo</b> = pares, redondo, cálido; <b>cinta</b> = impares, más denso, agudos suaves.</td></tr>
