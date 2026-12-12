@@ -30,7 +30,7 @@ private:
     float rot = 0, energy = 0, gr = 0, sat = 0, width = 1, time = 0, dragStart = 0, dragAmount = 0;
     juce::Colour tint { 0xffb67cff };
     void setAmount (float v);
-    juce::Image gal, sunImg, corImg; int galU = -1, galS = 0, sunS = 0; float sunV = -1;
+    juce::Image gal, sunImg, corImg; int galU = -1, galS = 0, sunS = 0; float sunV = -1; double galT = 0;
 };
 
 class Meter : public juce::Component       // vertical LUFS meter with target / sweet-spot zone
