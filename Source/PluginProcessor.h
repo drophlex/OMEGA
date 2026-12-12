@@ -53,7 +53,19 @@ public:
     // assistants
     void startAutoInput();
     void startLoudnessMatch();
-    bool isAutoInput() const { return autoInputLeft > 0; }
+    bool isAutoInput() { return autoInputLeft > 0 || (autopilotOn() && autoSnap); }
+    std::atomic<float> autoGainDb { 0.0f };          // autopilot input correction (dB), on top of the Input knob
+    bool autopilotOn() { return P ("autopilot")->load() > 0.5f; }
+
+    // MAGIC: clicks fixed (for the UI counter)
+    int clicksFixed() const { return engine.declick.clicks.load(); }
+
+    // SIGNATURES: your own sound, saved across projects (Universe, amount, tone, dynamics, colour, PRO, ceiling)
+    static juce::File signatureFolder();
+    juce::Array<juce::File> listSignatures() const;
+    bool saveSignature (const juce::String& name);
+    bool loadSignature (const juce::File&);
+    juce::String currentSignature;
     bool isLoudMatch() const { return loudLeft > 0; }
     static float targetLufs (int idx);
 
@@ -98,6 +110,7 @@ private:
     void fillSettings (om::Settings&);
     void analyseFifo();
     static juce::AudioProcessorValueTreeState::ParameterLayout layout();
+    static bool hasAutopilotChild (const juce::ValueTree&);
 
     std::atomic<float>* P (const char* id) { return apvts.getRawParameterValue (id); }
     double sr = 48000; int maxBlock = 512; int qualityPrepared = -1;
@@ -108,6 +121,7 @@ private:
     std::vector<float> histOut, histIn; int histPos = 0;
     std::array<double, 10> accOut {}, accIn {}; double accN = 0;
     float autoInputLeft = 0, autoInputMax = -100, loudLeft = 0, loudWindowMax = -100; int loudStable = 0;
+    float autoPeak = -100, autoPlaySec = 0, snapLeft = 3.5f; bool autoSnap = true, autoLoudDone = false;
     std::array<juce::ValueTree, 2> snapshots;
     std::unique_ptr<juce::Thread> renderThread;
     std::array<std::atomic<float>, 10> matchCurve;

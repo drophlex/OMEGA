@@ -70,7 +70,8 @@ int main()
         return std::make_pair (mx, finite);
     };
 
-    // 2. assistants: auto input then match target −14
+    // 2. assistants (manual mode): auto input then match target −14
+    setP (p, "autopilot", 0.0f);
     p.startAutoInput();
     for (int k = 0; k < 220 && (k < 5 || p.isAutoInput()); ++k) { run (6, 0.25f); pump (34); }
     std::printf ("        auto input set to %.1f dB (input momentary ≈ %.1f LUFS)\n", p.apvts.getRawParameterValue ("input")->load(), p.meterIn.momentary.load() + p.apvts.getRawParameterValue ("input")->load());
@@ -145,6 +146,113 @@ int main()
         else std::printf ("        (no OMEGA_TEST_KEY: activation test skipped)\n");
     }
 
+
+    // 8. PRO stages on the engine itself
+    {
+        auto bandEnergy = [&] (float star, float warm, float magicAmt, float chr, float rumbleHz, bool clicks, int* fixed, float* lowR, float* hiR, float* clickResidue)
+        {
+            Engine e; e.prepare (sr, bs, 2, 2, juce::AudioChannelSet::stereo());
+            Settings st; st.universe = 5; st.amount = 0.0f; st.ceilingDb = -0.1f; st.stardust = star; st.warmth = warm; st.magic = magicAmt; st.character = chr; st.derumbleHz = rumbleHz;
+            Mix m2; juce::AudioBuffer<float> bb (2, bs);
+            Biquad lo, hi; lo.lowpass (sr, 250.0f); hi.highpass (sr, 11000.0f);
+            double eLo = 0, eHi = 0, eAll = 0, resid = 0; long long n = 0; const int lat = e.getLatency();
+            std::vector<long long> clickAt;
+            for (int k = 0; k < 900; ++k)
+            {
+                m2.fill (bb, 0.12f);
+                if (clicks && k % 23 == 5) { const int at = 100 + (k % 7) * 40; bb.setSample (0, at, bb.getSample (0, at) + 0.45f); bb.setSample (1, at, bb.getSample (1, at) - 0.3f); clickAt.push_back ((long long) k * bs + at + lat); }
+                e.process (bb, st);
+                for (int i = 0; i < bs; ++i)
+                {
+                    const float v = bb.getSample (0, i);
+                    const float l = lo.process (v), h = hi.process (v);
+                    if (k > 40) { eLo += l * l; eHi += h * h; eAll += v * v; }
+                    ++n;
+                }
+                // residue: largest jump around each click position that has come out
+                for (auto ca : clickAt)
+                {
+                    const long long base = (long long) k * bs;
+                    if (ca >= base + 1 && ca < base + bs - 1) { const int i = (int) (ca - base); resid = std::max (resid, (double) std::abs (bb.getSample (0, i) - 0.5f * (bb.getSample (0, i - 1) + bb.getSample (0, i + 1)))); }
+                }
+            }
+            if (fixed) *fixed = e.declick.clicks.load();
+            if (lowR) *lowR = (float) (10 * std::log10 (eLo / eAll)); if (hiR) *hiR = (float) (10 * std::log10 (eHi / eAll + 1e-12));
+            if (clickResidue) *clickResidue = (float) resid;
+        };
+        float lo0, hi0, lo1, hi1, r0, r1; int f0 = 0, f1 = 0, fClean = 0;
+        bandEnergy (0, 0, 0, 0, 0, false, nullptr, &lo0, &hi0, nullptr);
+        bandEnergy (1, 0, 0, 0, 0, false, nullptr, nullptr, &hi1, nullptr);
+        std::printf ("        STARDUST: energy above 11 kHz %.1f dB → %.1f dB\n", hi0, hi1);
+        check (hi1 > hi0 + 1.0f, "STARDUST adds air above 11 kHz");
+        bandEnergy (0, 1, 0, 0, 0, false, nullptr, &lo1, &hi1, nullptr);
+        std::printf ("        SUN: lows %.1f → %.1f dB, top %.1f → %.1f dB\n", lo0, lo1, hi0, hi1);
+        check ((lo1 - hi1) > (lo0 - hi0) + 2.0f, "SUN: warmer (low-to-top tilt +2 dB or more)");
+        bandEnergy (0, 0, 0, 0, 0, true, &f0, nullptr, nullptr, &r0);
+        bandEnergy (0, 0, 1, 0, 0, true, &f1, nullptr, nullptr, &r1);
+        bandEnergy (0, 0, 1, 0, 0, false, &fClean, nullptr, nullptr, nullptr);
+        std::printf ("        MAGIC: 40 clicks injected → %d fixed (click residue %.3f → %.3f); clean mix false detections: %d in 9.6 s\n", f1, r0, r1, fClean);
+        check (f1 >= 34, "MAGIC finds the clicks (≥ 85 %)");
+        check (r1 < r0 * 0.35f, "MAGIC removes most of each click");
+        check (fClean <= 6, "MAGIC leaves clean music (hats, kick) alone");
+        float loR; bandEnergy (0, 0, 0, 0, 30, false, nullptr, &loR, nullptr, nullptr);
+        check (std::isfinite (loR), "DERUMBLE stable");
+        float hiT; bandEnergy (0, 0, 0, 1, 0, false, nullptr, nullptr, &hiT, nullptr);
+        check (std::isfinite (hiT), "CHARACTER (tape) stable");
+    }
+
+    // 9. automation is smooth: a +12 dB output jump in one block is ramped, never a step
+    {
+        OmegaProcessor q; Head hq; q.setPlayHead (&hq); q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        setP (q, "autopilot", 0.0f); setP (q, "amount", 0.0f); setP (q, "universe", 5.0f); setP (q, "ceiling", 0.0f); setP (q, "output", -12.0f);
+        juce::AudioBuffer<float> bb (2, bs); double ph = 0; float maxStep = 0, last = 0;
+        for (int k = 0; k < 200; ++k)
+        {
+            if (k == 120) setP (q, "output", 0.0f);
+            for (int i = 0; i < bs; ++i) { const float v = 0.05f * (float) std::sin (ph); ph += 2 * M_PI * 100.0 / sr; bb.setSample (0, i, v); bb.setSample (1, i, v); }
+            q.processBlock (bb, midi);
+            for (int i = 0; i < bs; ++i) { const float y = bb.getSample (0, i); if (k > 100) maxStep = std::max (maxStep, std::abs (y - last)); last = y; }
+        }
+        const float theory = 0.05f * 2.2f * (float) (2 * M_PI * 100.0 / sr) * 1.3f;   // max slope of the final sine (+ margin)
+        std::printf ("        output automation: largest sample step %.5f (smooth limit %.5f)\n", maxStep, theory);
+        check (maxStep < theory, "no zipper / click when automating Output");
+        // host text entry understands units
+        auto* o = q.apvts.getParameter ("output"); auto* w = q.apvts.getParameter ("warmth");
+        check (std::abs (o->convertFrom0to1 (o->getValueForText ("+3 dB")) - 3.0f) < 0.01f && std::abs (w->getValueForText ("50 %") - 0.5f) < 0.01f, "host text entry: \"+3 dB\", \"50 %\"");
+        std::printf ("        warmth 0.62 shows as \"%s\", tame -0.4 as \"%s\"\n", w->getText (0.62f, 20).toRawUTF8(), q.apvts.getParameter ("tame")->getText (0.3f, 20).toRawUTF8());
+        q.setPlayHead (nullptr);
+    }
+
+    // 10. AUTOPILOT: no knob touched, quiet or hot mix → sweet spot + Target
+    for (float g : { 0.04f, 0.7f })
+    {
+        OmegaProcessor q; Head hq; q.setPlayHead (&hq); q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+        setP (q, "universe", 1.0f);
+        Mix m3; juce::AudioBuffer<float> bb (2, bs);
+        for (int k = 0; k < 1500; ++k) { m3.fill (bb, g); q.processBlock (bb, midi); hq.pos += bs; if (k % 3 == 0) pump (1); if (k % 6 == 0) pump (30); }
+        q.resetMeters();
+        for (int k = 0; k < 600; ++k) { m3.fill (bb, g); q.processBlock (bb, midi); if (k % 6 == 0) pump (30); }
+        const float inLvl = q.meterIn.shortTerm.load() + q.autoGainDb.load(), integ = q.getIntegrated();
+        std::printf ("        autopilot, mix gain %.2f: input correction %+.1f dB → %.1f LUFS in; drive %.1f dB → %.2f LUFS out, TP %.2f\n",
+                     g, q.autoGainDb.load(), inLvl, q.apvts.getRawParameterValue ("drive")->load(), integ, q.truePeakMax.load());
+        check (std::abs (inLvl - (-16.5f)) < 2.0f, "  AUTOPILOT puts the input in the sweet spot");
+        check (std::abs (integ - (-14.0f)) < 1.5f, "  AUTOPILOT learns the −14 Target by itself");
+        q.setPlayHead (nullptr);
+    }
+
+    // 11. signatures survive across instances
+    {
+        setP (p, "universe", 3.0f); setP (p, "amount", 0.81f); setP (p, "warmth", 0.4f); setP (p, "stardust", 0.25f);
+        check (p.saveSignature ("Test Signature"), "signature saved");
+        setP (p, "universe", 0.0f); setP (p, "amount", 0.2f); setP (p, "warmth", 0.0f);
+        OmegaProcessor q;
+        bool found = false;
+        for (auto& f : q.listSignatures()) if (f.getFileNameWithoutExtension() == "Test Signature") { found = q.loadSignature (f); }
+        check (found && (int) q.apvts.getRawParameterValue ("universe")->load() == 3 && std::abs (q.apvts.getRawParameterValue ("warmth")->load() - 0.4f) < 0.01f,
+               "signature recalled in another instance");
+        OmegaProcessor::signatureFolder().getChildFile ("Test Signature.omegasig").deleteFile();
+    }
+
     // 7. screenshots
     auto shot = [&] (const char* file, std::function<void (OmegaEditor&)> prep)
     {
@@ -157,9 +265,14 @@ int main()
         juce::File f (juce::String ("/home/claude/omega/build/") + file); f.deleteFile();
         juce::FileOutputStream os (f); juce::PNGImageFormat().writeImageToStream (img, os);
     };
-    setP (p, "universe", 2.0f); setP (p, "amount", 0.7f);
+    setP (p, "universe", 2.0f); setP (p, "amount", 0.7f); setP (p, "autopilot", 1.0f);
     shot ("omega_main.png", {});
-    shot ("omega_adv.png", [] (OmegaEditor& e) { for (auto* c : e.getChildren()) if (auto* b = dynamic_cast<juce::TextButton*> (c)) if (b->getButtonText() == "ADVANCED") b->triggerClick(); });
+    auto click = [] (OmegaEditor& e, const char* t) { for (auto* c : e.getChildren()) if (auto* b = dynamic_cast<juce::TextButton*> (c)) if (b->getButtonText() == t) { b->triggerClick(); pump (20); return; } };
+    shot ("omega_adv.png", [&] (OmegaEditor& e) { click (e, "ADVANCED"); });
+    setP (p, "warmth", 0.62f); setP (p, "magic", 0.55f); setP (p, "stardust", 0.35f); setP (p, "character", -0.3f);
+    shot ("omega_pro.png", [&] (OmegaEditor& e) { click (e, "ADVANCED"); click (e, "PRO"); });
+    setP (p, "warmth", 0.0f);
+    shot ("omega_moon.png", [&] (OmegaEditor& e) { click (e, "ADVANCED"); click (e, "PRO"); });
     langFlag() = 1; setP (p, "universe", 4.0f);
     shot ("omega_es.png", {});
     langFlag() = 0;

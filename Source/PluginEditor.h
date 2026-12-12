@@ -9,7 +9,7 @@ namespace om
 {
 
 
-class Galaxy : public juce::Component
+class Galaxy : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit Galaxy (OmegaProcessor&);
@@ -40,12 +40,52 @@ public:
     void paint (juce::Graphics&) override;
 };
 
-class Compass : public juce::Component
+class Compass : public juce::Component, public juce::SettableTooltipClient     // TONE meter: a real moving-coil meter, backlit, with ballistics
 {
 public:
     explicit Compass (OmegaProcessor& pr) : p (pr) {}
     void paint (juce::Graphics&) override;
-    OmegaProcessor& p; float needle = 0;
+    void step (float dt);                   // spring-mass needle (slight overshoot, like the real thing)
+    OmegaProcessor& p; float needle = -1.0f, vel = 0;
+};
+
+class KLabel : public juce::Component       // knob caption: colour chip + readable name
+{
+public:
+    juce::String text; juce::Colour col { 0xffede9df };
+    KLabel() { setInterceptsMouseClicks (false, false); }
+    void paint (juce::Graphics&) override;
+};
+
+class SunDial : public juce::Component, public juce::SettableTooltipClient      // PRO · the Sun: warmth. Off = the moon, brighter = warmer
+{
+public:
+    explicit SunDial (OmegaProcessor&);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void tick (float dt) { t += dt; repaint(); }
+private:
+    OmegaProcessor& p; juce::ParameterAttachment att; float value = 0, dragV = 0, dragY = 0, t = 0;
+};
+
+class MagicDisc : public juce::Component, public juce::SettableTooltipClient    // PRO · Magic: a spinning record; every fixed click flashes a spark
+{
+public:
+    explicit MagicDisc (OmegaProcessor&);
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void tick (float dt);
+private:
+    OmegaProcessor& p; juce::ParameterAttachment att; float value = 0, dragV = 0, dragY = 0, spin = 0;
+    int lastClicks = 0; struct Spark { float a, r, life; }; std::vector<Spark> sparks;
 };
 
 class Path : public juce::Component        // signal path: every stage shows its activity
@@ -95,12 +135,19 @@ private:
     juce::TextButton uni[om::kNumUniverses];
     juce::TextButton snapA, snapB, undoBtn, redoBtn, licBtn, langBtn, helpBtn;
     juce::TextButton autoIn, learnLoud, balanceBtn, compareBtn, deltaBtn, advBtn, loadRef, renderBtn;
-    juce::ComboBox target, quality;
-    juce::Label refLabel, renderLabel, streamLabel;
+    juce::TextButton autopilotBtn, tabSculpt, tabPro, saveSig;
+    juce::ComboBox target, quality, sigBox;
+    juce::Label refLabel, renderLabel, streamLabel, autoLabel;
+    om::SunDial sun;
+    om::MagicDisc magic;
+    juce::TooltipWindow tips { this, 650 };
 
-    struct K { juce::Slider s; juce::Label l; std::unique_ptr<SA> a; const char* key; };
-    std::vector<std::unique_ptr<K>> mainKnobs, advKnobs;
-    std::unique_ptr<BA> cmpAtt, delAtt;
+    struct K { juce::Slider s; om::KLabel l; std::unique_ptr<SA> a; const char* key; };
+    std::vector<std::unique_ptr<K>> mainKnobs, advKnobs, proKnobs;
+    std::unique_ptr<BA> cmpAtt, delAtt, apAtt;
+    int proPage = 0;           // 0 SCULPT, 1 PRO
+    void refreshSignatures();
+    void layKnob (K& k, juce::Rectangle<int> cell);
     std::unique_ptr<CA> tgtAtt, qAtt;
     std::unique_ptr<juce::Component> help, lic;
     std::unique_ptr<juce::FileChooser> chooser;

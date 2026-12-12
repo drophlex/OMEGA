@@ -327,7 +327,8 @@ const kUniverses = [
 ];
 
 const defaultSettings = () => ({ universe: 0, amount: 0.5, inputDb: 0, outputDb: 0, low: 0, mid: 0, high: 0, air: 0,
-  tame: 0, punch: 0, glue: 0, harmonics: 0, width: 0, clip: 0, bassMonoHz: 0, ceilingDb: -1.0, driveDb: 0 });
+  tame: 0, punch: 0, glue: 0, harmonics: 0, width: 0, clip: 0, bassMonoHz: 0, ceilingDb: -1.0, driveDb: 0,
+  warmth: 0, stardust: 0, character: 0 });
 
 // ITU-R BS.1770 / EBU R128 loudness
 class LoudnessMeter {
@@ -472,6 +473,11 @@ class Engine {
     this.dryDelay = Array.from({ length: nc }, () => new Float32Array(16384)); this.dryPos = 0;
     this.widthSm = 1; this.corrN = 0; this.corrD1 = this.corrD2 = 1e-9;
     this.last = { low: NaN, mid: NaN, high: NaN, air: NaN }; this.lastMono = -1; this.force = true; this.monoBassOn = false;
+    // PRO 1.3: the Sun (warmth), Stardust (cymbal air), Character (tube ↔ tape)
+    this.sunLow = mk(); this.sunHigh = mk(); this.warmDc = mk(); this.dustShelf = mk();
+    this.dustHp = Array.from({ length: nc }, () => [new Biquad(), new Biquad(), new Biquad(), new Biquad()]);
+    for (let c = 0; c < nc; c++) { this.warmDc[c].highpass(this.sr, 12); this.dustHp[c][0].highpass(this.osRate, 7000); this.dustHp[c][1].highpass(this.osRate, 7000); this.dustHp[c][2].highpass(this.osRate, 11000); this.dustHp[c][3].highpass(this.osRate, 11000); }
+    this.warmLp1 = [0, 0]; this.warmLp2 = [0, 0]; this.lastWarm = -1; this.lastDust = -1;
     this.latency = Math.round(this.os.latency + this.laLen / (1 << osLog2));
   }
 
@@ -485,6 +491,9 @@ class Engine {
     const monoBass = s.bassMonoHz >= 20;
     if (this.force || Math.abs(s.bassMonoHz - this.lastMono) > 0.5) { this.sideHp.highpass(this.sr, monoBass ? s.bassMonoHz : 120); this.lastMono = s.bassMonoHz; }
     this.monoBassOn = monoBass;
+    const wm = s.warmth || 0, ds = s.stardust || 0;
+    if (this.force || Math.abs(wm - this.lastWarm) > 0.004) { for (let c = 0; c < this.numCh; c++) { this.sunLow[c].lowShelf(this.sr, 240, 3.0 * wm, 0.7); this.sunHigh[c].highShelf(this.sr, 7500, -1.8 * wm, 0.7); } this.lastWarm = wm; }
+    if (this.force || Math.abs(ds - this.lastDust) > 0.004) { for (let c = 0; c < this.numCh; c++) this.dustShelf[c].highShelf(this.osRate, 10000, 4.5 * ds, 0.9); this.lastDust = ds; }
     this.force = false;
   }
 
@@ -502,6 +511,19 @@ class Engine {
     for (let c = 0; c < nc; c++) {
       const x = ch[c], e1 = this.eqLow[c], e2 = this.eqMid[c], e3 = this.eqHigh[c], e4 = this.eqAir[c];
       for (let i = 0; i < n; i++) x[i] = e4.process(e3.process(e2.process(e1.process(x[i] * inG))));
+      const wm = s.warmth || 0;
+      if (wm > 0.001) {
+        // the Sun: low-mid bloom + softer top + even harmonics of the body (< 700 Hz)
+        const sl = this.sunLow[c], sh = this.sunHigh[c], dc = this.warmDc[c], wLp = 1 - Math.exp(-2 * kPi * 700 / sr), g = 1 + 2.5 * wm;
+        let l1 = this.warmLp1[c], l2 = this.warmLp2[c];
+        for (let i = 0; i < n; i++) {
+          let v = sh.process(sl.process(x[i]));
+          l1 += wLp * (v - l1); l2 += wLp * (l1 - l2);
+          v += wm * (0.55 * (Math.tanh(g * l2) / g - l2) + 0.30 * dc.process(l2 * l2 * 1.6));
+          x[i] = v;
+        }
+        this.warmLp1[c] = l1; this.warmLp2[c] = l2;
+      }
     }
 
     // 2. tame (dynamic de-harsh), punch (transient shaper), 3-band glue
@@ -598,15 +620,24 @@ class Engine {
     const clipThr = ceiling * (1 + (1 - clipAmt) * 1.2);
     const os = this.os.up(ch, n), on = n << this.osLog2;
     let satMax = 0, clipMax = 0, grMin = 0;
-    const k = 1 + 3.5 * harm;
+    const chr = clamp(-1, 1, s.character || 0), dust = s.stardust || 0;
+    const k = (1 + 3.5 * harm) * (1 + 0.45 * Math.max(0, chr));
+    const asym = harm * (0.08 + 0.16 * Math.max(0, -chr)) * (1 - 0.85 * Math.max(0, chr));
     const limRel = Math.exp(-1 / (0.12 * this.osRate)), limRelFast = Math.exp(-1 / (0.035 * this.osRate));
     const laLen = this.laLen, minQ = this.minQ, mq = minQ.length;
     for (let i = 0; i < on; i++) {
       let pk = 0;
       for (let c = 0; c < nc; c++) {
         let v = os[c][i] * drive;
+        if (dust > 0.001) {
+          // Stardust: clean air shelf + only the new harmonics of the band above 7 kHz
+          const hp = this.dustHp[c];
+          const h7 = hp[1].process(hp[0].process(v));
+          const air = hp[3].process(hp[2].process(h7 - Math.tanh(12 * h7) / 12));
+          v = this.dustShelf[c].process(v) + 2.8 * dust * air;
+        }
         if (harm > 0.001) {
-          const sh = Math.tanh(k * (v + 0.08 * harm * v * v)) / k;
+          const sh = Math.tanh(k * (v + asym * v * v)) / k;
           const wet = 0.35 + 0.65 * harm;
           const y = v + wet * (sh - v);
           satMax = Math.max(satMax, Math.abs(y - v));
@@ -708,9 +739,10 @@ let target = 'off', mode = 'on', matchOn = true;
 const DET = [
   ['low', 'Low', 'Graves', -6, 6, 0.1, 'dB'], ['mid', 'Mid', 'Medios', -6, 6, 0.1, 'dB'], ['high', 'High', 'Agudos', -6, 6, 0.1, 'dB'], ['air', 'Air', 'Aire', -6, 6, 0.1, 'dB'],
   ['tame', 'Tame', 'Suavizar', -1, 1, 0.01, ''], ['punch', 'Punch', 'Golpe', -1, 1, 0.01, ''], ['glue', 'Glue', 'Pegamento', -1, 1, 0.01, ''], ['harmonics', 'Harmonics', 'Armónicos', -1, 1, 0.01, ''],
-  ['width', 'Width', 'Ancho', -1, 1, 0.01, ''], ['clip', 'Clip', 'Clip', -1, 1, 0.01, ''], ['bassMonoHz', 'Bass mono', 'Bajo mono', 0, 300, 1, 'Hz']
+  ['width', 'Width', 'Ancho', -1, 1, 0.01, ''], ['clip', 'Clip', 'Clip', -1, 1, 0.01, ''], ['bassMonoHz', 'Bass mono', 'Bajo mono', 0, 300, 1, 'Hz'],
+  ['warmth', '☀ Sun · warmth', '☀ Sol · calidez', 0, 1, 0.01, 'sun'], ['stardust', '✦ Stardust', '✦ Polvo estelar', 0, 1, 0.01, '%'], ['character', 'Tube ↔ Tape', 'Bulbo ↔ Cinta', -1, 1, 0.01, '']
 ];
-const fmt = (v, u) => u === 'Hz' ? (v < 20 ? 'off' : Math.round(v) + ' Hz') : u === 'dB' ? (v > 0 ? '+' : '') + v.toFixed(1) + ' dB' : (v > 0 ? '+' : '') + Math.round(v * 100) + '%';
+const fmt = (v, u) => u === 'sun' ? (v < 0.005 ? (lang === 'es' ? 'luna · 0%' : 'moon · 0%') : Math.round(v * 100) + '%') : u === '%' ? Math.round(v * 100) + '%' : u === 'Hz' ? (v < 20 ? 'off' : Math.round(v) + ' Hz') : u === 'dB' ? (v > 0 ? '+' : '') + v.toFixed(1) + ' dB' : (v > 0 ? '+' : '') + Math.round(v * 100) + '%';
 function buildDetail() {
   const d = $('detail'); d.innerHTML = '';
   for (const [k, en, es, lo, hi, st, u] of DET) {
