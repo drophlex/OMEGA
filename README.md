@@ -46,6 +46,7 @@ Everything comes **in English**; press **ES** (top right) for **Spanish**.
 - **Save my signature**: your sound, ready in every project.
 - New machined knobs with big readable labels, a backlit moving-coil **TONE meter** with real ballistics, tooltips on every control, double-click resets.
 - **Automation**: grouped lanes in your DAW, every move glides (no clicks), type *+3 dB* or *50 %* in the host.
+- **1.3.1 — measured Universes:** every Universe level-matched within **±0.1 LU** at every amount, program-adaptive glue (same glue on any genre or balance), 0 % = clean. A photographic sky: a real light-accumulated galaxy per Universe, a Sun with granulation, sunspots and corona, a cratered Moon.
 
 **Assistants:** *Auto input* puts your mix in the sweet spot; *Match target* lands on −14 LUFS (or Apple −16, Loud −10, Club −7) with the true peak under the −1 dBTP ceiling.
 **Measured:** with every Universe the assistant landed within ±0.25 LU of −14 LUFS and the true peak stayed below −1.6 dBTP; ~4 % of one CPU core at 4× quality; 1.6 ms latency.
@@ -83,6 +84,8 @@ Everything comes **in English**; press **ES** (top right) for **Spanish**.
 - 💳 **Precio:** **15 días completos de prueba**, luego **US$49** (paquete con CONSTELLATION **US$69**), un solo pago, hasta 2 computadoras a la vez (con DESACTIVAR pasas la licencia a otra).
 
 **Guía rápida.** OMEGA al final del Master → dale play (el **Piloto automático** deja la entrada y el volumen listos) → elige un **Universo** → arrastra la **galaxia** → **COMPARAR**.
+
+**1.3.1:** Universos medidos e igualados en volumen (±0.1 LU), pegamento que se adapta a cada mezcla, 0 % = limpio; galaxia, Sol y Luna fotográficos.
 
 **Nuevo en 1.3:** **Piloto automático**, **☀ el Sol** (calidez: entre más brilla, más cálido; en cero es la luna), **Magia** (quita clics y pops), **✦ Polvo estelar** (aire para platillos), **Carácter** bulbo ↔ cinta, **Anti-retumbe**, **Guardar mi firma** (tu sonido en todos tus proyectos), perillas nuevas con letras grandes, medidor de **TONO** de aguja real, ayudas al pasar el mouse y automatización agrupada y suave.
 

@@ -35,10 +35,91 @@ struct Mix
     }
 };
 
+
+// a more realistic programme: kick, snare, hats, bass, chords with harmonics, a lead, room noise.
+// Spectrum close to a finished commercial mix (≈ −2.6 dB/oct); 'tilt' makes it darker (<0) or harsher (>0).
+struct Song
+{
+    double t = 0, sr = 48000; juce::Random r { 11 }; float tilt = 0;
+    float lp1 = 0, lp2 = 0, nL = 0, nR = 0, hp = 0, snLp = 0, prev = 0;
+    float tone (double f, double ph) { double v = 0; for (int h = 1; h <= 8; ++h) v += std::sin (2 * M_PI * f * h * ph) / (h * h * 0.7 + 0.3); return (float) v; }
+    void fill (juce::AudioBuffer<float>& b, float gain)
+    {
+        static const double prog[4] = { 110.0, 87.31, 130.81, 98.0 };
+        for (int i = 0; i < b.getNumSamples(); ++i)
+        {
+            const double bt = t * 2.0, beat = std::fmod (bt, 1.0); const int bar = (int) (bt / 4.0) % 4, step = (int) bt % 4;
+            const float kick = (float) (std::sin (2 * M_PI * (48 + 110 * std::exp (-beat * 28)) * beat) * std::exp (-beat * 6)) * 0.9f;
+            const float nz = r.nextFloat() * 2 - 1;
+            snLp += 0.35f * (nz - snLp);
+            const float snare = (step == 1 || step == 3) ? (float) ((0.55 * snLp + 0.25 * std::sin (2 * M_PI * 190 * beat)) * std::exp (-beat * 14)) : 0.0f;
+            const double h = std::fmod (t * 8.0, 1.0); hp = nz - prev; prev = nz;
+            const float hat = hp * (float) std::exp (-h * 35) * 0.16f;
+            const double root = prog[bar];
+            const float bass = 0.42f * tone (root / 2, t) * (float) (0.7 + 0.3 * std::exp (-beat * 3));
+            const float pad = 0.07f * (tone (root * 2, t) + tone (root * 2 * 1.26, t) + tone (root * 3, t));
+            const double nb = std::fmod (t * 4.0, 1.0); const int note = (int) (t * 4.0) % 8;
+            const double lf = root * 4 * std::pow (2.0, (double) ((note * 5) % 12) / 12.0);
+            const float lead = 0.08f * tone (lf, t) * (float) std::exp (-nb * 2.5) * (float) (1.0 + 0.2 * std::sin (2 * M_PI * 5.5 * t));
+            nL += 0.08f * ((r.nextFloat() * 2 - 1) - nL); nR += 0.08f * ((r.nextFloat() * 2 - 1) - nR);
+            float L = kick + snare + hat + bass + pad * 0.9f + lead * 1.1f + 0.05f * nL;
+            float R = kick + snare * 0.95f + hat * 0.7f + bass + pad * 1.1f + lead * 0.9f + 0.05f * nR;
+            // tilt: one-pole shelf split at ~1.5 kHz
+            lp1 += 0.18f * (L - lp1); lp2 += 0.18f * (R - lp2);
+            const float g = std::pow (10.0f, tilt / 20.0f);
+            L = lp1 + (L - lp1) * g; R = lp2 + (R - lp2) * g;
+            b.setSample (0, i, gain * L); b.setSample (1, i, gain * R);
+            t += 1.0 / sr;
+        }
+    }
+};
+
+static float slope (const std::array<float, 10>& s)
+{
+    double sx = 0, sy = 0, sxx = 0, sxy = 0; int c = 0;
+    for (int k = 1; k <= 8; ++k) { sx += k; sy += s[(size_t) k]; sxx += k * k; sxy += k * s[(size_t) k]; ++c; }
+    return (float) ((c * sxy - sx * sy) / (c * sxx - sx * sx));
+}
+
+// measure every Universe × amount on the same programme at the −18 LUFS sweet spot
+static int measure (float tilt)
+{
+    const double sr = 48000; const int bs = 512; juce::MidiBuffer midi;
+    // calibrate the programme to −18 LUFS integrated
+    float gain = 0.3f;
+    { LoudnessMeter m; m.prepare (sr, 2, juce::AudioChannelSet::stereo()); Song s; s.tilt = tilt; juce::AudioBuffer<float> b (2, bs);
+      for (int k = 0; k < 900; ++k) { s.fill (b, gain); m.process (b.getArrayOfReadPointers(), bs); }
+      gain *= std::pow (10.0f, (-18.0f - m.integrated()) / 20.0f); }
+    std::printf ("tilt %+.0f dB  |  universe        amt   LUFS-out  gain   TP     PLR   slope-in slope-out  GR(lo/mid/hi)  lim   width  tame  punch\n", tilt);
+    for (int u = 0; u < kNumUniverses; ++u)
+        for (float a : { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f })
+        {
+            OmegaProcessor q; Head hq; q.setPlayHead (&hq); q.setPlayConfigDetails (2, 2, sr, bs); q.prepareToPlay (sr, bs);
+            setP (q, "autopilot", 0.0f); setP (q, "universe", (float) u); setP (q, "amount", a); setP (q, "target", 0.0f); setP (q, "ceiling", -1.0f);
+            Song s; s.tilt = tilt; juce::AudioBuffer<float> b (2, bs);
+            double gr[3] = {}, lim = 0, wid = 0, tame = 0, punch = 0; int n = 0;
+            for (int k = 0; k < 1700; ++k)
+            {
+                if (k == 300) q.resetMeters();
+                s.fill (b, gain); q.processBlock (b, midi); hq.pos += bs;
+                if (k % 4 == 0) pump (0);
+                if (k >= 300) { for (int j = 0; j < 3; ++j) gr[j] += q.engine.grBand[j].load(); lim += q.engine.grLimit.load(); wid += q.engine.widthNow.load(); tame += q.engine.tameAct.load(); punch += q.engine.punchAct.load(); ++n; }
+            }
+            for (int k = 0; k < 20; ++k) pump (5);
+            const float I = q.getIntegrated(), tp = q.truePeakMax.load();
+            std::printf ("               %-14s %4.0f%%  %7.2f  %+5.2f  %5.2f  %5.2f  %7.2f  %7.2f    %4.1f/%4.1f/%4.1f  %5.2f  %4.2f  %5.2f %5.2f\n",
+                         kUniverses[u].en, a * 100, I, I + 18.0f, tp, tp - I, slope (q.specInLong), slope (q.specOutLong),
+                         gr[0] / n, gr[1] / n, gr[2] / n, lim / n, wid / n, tame / n, punch / n);
+            q.setPlayHead (nullptr);
+        }
+    return 0;
+}
+
 static bool actOk (const psl::act::Result& r) { return r.status == psl::act::Status::ok || r.status == psl::act::Status::offline; }
-int main()
+int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+    if (argc > 1 && juce::String (argv[1]) == "measure") { for (int i = 2; i < argc; ++i) measure (juce::String (argv[i]).getFloatValue()); if (argc == 2) measure (0.0f); return 0; }
     int fails = 0;
     auto check = [&] (bool ok, const char* what) { std::printf ("%s %s\n", ok ? "[ok]  " : "[FAIL]", what); if (! ok) ++fails; };
     const double sr = 48000; const int bs = 512;
@@ -238,6 +319,17 @@ int main()
         check (std::abs (inLvl - (-16.5f)) < 2.0f, "  AUTOPILOT puts the input in the sweet spot");
         check (std::abs (integ - (-14.0f)) < 1.5f, "  AUTOPILOT learns the −14 Target by itself");
         q.setPlayHead (nullptr);
+    }
+
+    // 12. the sky renders fast enough to switch Universes without a hitch
+    {
+        auto t0 = juce::Time::getMillisecondCounterHiRes();
+        auto gi = om::cosmos::galaxy (512, juce::Colours::orange, 3, 2.6f, 4);
+        const double gms = juce::Time::getMillisecondCounterHiRes() - t0; t0 = juce::Time::getMillisecondCounterHiRes();
+        auto sd = om::cosmos::sunDisc (160, 0.6f); auto co = om::cosmos::corona (120, 20.0f, 0.6f); auto mo = om::cosmos::moon (160);
+        const double sms = juce::Time::getMillisecondCounterHiRes() - t0;
+        std::printf ("        galaxy 512 px: %.0f ms · sun + corona + moon: %.0f ms\n", gms, sms);
+        check (gms < 400 && sms < 120 && gi.isValid() && mo.isValid(), "sky images render fast");
     }
 
     // 11. signatures survive across instances
