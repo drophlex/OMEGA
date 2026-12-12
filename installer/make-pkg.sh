@@ -13,9 +13,38 @@ for b in "$WORK"/vst3/Library/Audio/Plug-Ins/VST3/*.vst3 "$WORK"/au/Library/Audi
   [ -e "$b" ] || continue
   if [ -n "${MAC_APP_IDENTITY:-}" ]; then codesign --force --deep --timestamp --options runtime -s "$MAC_APP_IDENTITY" "$b"; else codesign --force --deep -s - "$b"; fi
 done
-pkgbuild --root "$WORK/vst3" --identifier "$BID.vst3" --version "$VER" --install-location / "$WORK/vst3.pkg"
+# Updating = just install the new pkg. Older copies the user may have in their own ~/Library (manual installs) would be
+# loaded by the host instead of the new one, so the preinstall MOVES them (never deletes) to
+# ~/Library/Audio/Plug-Ins/Polaris old versions/, which no host scans; the postinstall refreshes the AU cache.
+mk_scripts () {   # $1 = scripts dir, $2 = bundle extension this package installs (vst3 | component)
+  mkdir -p "$1"
+  local names=""; for b in "$STAGE"/*."$2"; do [ -e "$b" ] && names="$names \"$(basename "$b")\""; done
+  local sub="Components"; [ "$2" = vst3 ] && sub="VST3"
+  cat > "$1/preinstall" <<PRE
+#!/bin/bash
+U=\$(stat -f%Su /dev/console 2>/dev/null)
+H=\$(dscl . -read "/Users/\$U" NFSHomeDirectory 2>/dev/null | awk '{print \$2}')
+[ -n "\$H" ] && [ -d "\$H/Library/Audio/Plug-Ins/$sub" ] || exit 0
+OLD="\$H/Library/Audio/Plug-Ins/Polaris old versions/\$(date +%Y%m%d-%H%M%S)"
+for n in $names; do
+  if [ -e "\$H/Library/Audio/Plug-Ins/$sub/\$n" ]; then
+    mkdir -p "\$OLD" && mv "\$H/Library/Audio/Plug-Ins/$sub/\$n" "\$OLD/" && chown -R "\$U" "\$OLD"
+  fi
+done
+exit 0
+PRE
+  cat > "$1/postinstall" <<'POST'
+#!/bin/bash
+killall -9 AudioComponentRegistrar 2>/dev/null || true
+exit 0
+POST
+  chmod +x "$1/preinstall" "$1/postinstall"
+}
+mk_scripts "$WORK/scripts-vst3" vst3
+mk_scripts "$WORK/scripts-au" component
+pkgbuild --root "$WORK/vst3" --identifier "$BID.vst3" --version "$VER" --install-location / --scripts "$WORK/scripts-vst3" "$WORK/vst3.pkg"
 COMP=""; if ls "$WORK"/au/Library/Audio/Plug-Ins/Components/*.component >/dev/null 2>&1; then
-  pkgbuild --root "$WORK/au" --identifier "$BID.au" --version "$VER" --install-location / "$WORK/au.pkg"; COMP="yes"; fi
+  pkgbuild --root "$WORK/au" --identifier "$BID.au" --version "$VER" --install-location / --scripts "$WORK/scripts-au" "$WORK/au.pkg"; COMP="yes"; fi
 cat > "$WORK/dist.xml" <<XML
 <?xml version="1.0" encoding="utf-8"?>
 <installer-gui-script minSpecVersion="2">

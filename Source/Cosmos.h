@@ -63,7 +63,7 @@ struct Film
     }
     juce::Image develop (float exposure, float gamma = 0.85f) const
     {
-        juce::Image im (juce::Image::ARGB, w, h, true);
+        juce::Image im (juce::Image::ARGB, w, h, true, juce::SoftwareImageType());   // CPU image: written pixel by pixel
         juce::Image::BitmapData bd (im, juce::Image::BitmapData::writeOnly);
         for (int y = 0; y < h; ++y)
             for (int x = 0; x < w; ++x)
@@ -143,7 +143,7 @@ inline juce::Image galaxy (int S, juce::Colour tint, int arms, float twist, int 
 // ── the Sun ── disc of diameter D (in an image D×D); warmth 0..1 sets the colour temperature
 inline juce::Image sunDisc (int D, float warmth, int seed = 3)
 {
-    juce::Image im (juce::Image::ARGB, D, D, true);
+    juce::Image im (juce::Image::ARGB, D, D, true, juce::SoftwareImageType());
     juce::Image::BitmapData bd (im, juce::Image::BitmapData::writeOnly);
     const RGB col = kelvin (6200.0f - 3600.0f * warmth);
     const float c = D * 0.5f, R = D * 0.5f - 0.5f;
@@ -216,7 +216,7 @@ inline juce::Image corona (int S, float r, float warmth, int seed = 7)
 // ── the Moon ── D×D, lit from 'lightAngle' (radians, screen space), with earthshine on the night side
 inline juce::Image moon (int D, float lightAngle = -0.6f, int seed = 11)
 {
-    juce::Image im (juce::Image::ARGB, D, D, true);
+    juce::Image im (juce::Image::ARGB, D, D, true, juce::SoftwareImageType());
     juce::Image::BitmapData bd (im, juce::Image::BitmapData::writeOnly);
     const float c = D * 0.5f, R = D * 0.5f - 0.5f;
     const float lx = std::cos (lightAngle) * 0.92f, ly = std::sin (lightAngle) * 0.92f, lz = 0.39f;

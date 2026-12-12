@@ -249,8 +249,10 @@ void Galaxy::paint (juce::Graphics& g)
     {
         // the galaxy itself: rendered once per Universe as real accumulated light, then tilted and turned
         const int S = juce::jlimit (256, 640, ((int) (R * 2.3f) / 64 + 1) * 64);
-        if (gal.isNull() || galU != ui_ || galS != S)
+        const double nowMs = juce::Time::getMillisecondCounterHiRes();
+        if (gal.isNull() || ((galU != ui_ || galS != S) && nowMs - galT > 250.0))   // at most 4 renders a second (automation storms)
         {
+            galT = nowMs;
             static const int armsOf[] = { 2, 4, 2, 3, 2, 2 }; static const float twistOf[] = { 2.6f, 3.4f, 2.2f, 3.0f, 1.8f, 2.4f };
             gal = om::cosmos::galaxy (S, tint, armsOf[ui_ % 6], twistOf[ui_ % 6], 40 + ui_); galU = ui_; galS = S;
         }
@@ -967,7 +969,7 @@ void OmegaEditor::paint (juce::Graphics& g)
     const float tx = 64.0f + juce::GlyphArrangement::getStringWidth (display (54), "OMEGA") + 10.0f;
     text (g, fromU8 ("オメガ"), { tx, 8, 80, 22 }, jp (15), C::ink);
     tech (g, "MSTR.PRCSSR", { tx, 30, 130, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
-    tech (g, "PSL // MID.YUC // V1.3.2", { tx, 42, 140, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
+    tech (g, "PSL // MID.YUC // V1.3.3", { tx, 42, 140, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
     g.setColour (C::ink); g.fillRect (0.0f, 64.0f, R.getWidth(), 2.0f);
     auto L = R.withTrimmedTop (66).withWidth (240).reduced (12, 10);
     sectionTab (g, L.withHeight (16), "01", tr ("input"), fromU8 ("入力"), KEY);
