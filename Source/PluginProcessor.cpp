@@ -135,6 +135,7 @@ bool OmegaProcessor::isBusesLayoutSupported (const BusesLayout& l) const
 {
     using CS = juce::AudioChannelSet;
     const auto in = l.getMainInputChannelSet(), out = l.getMainOutputChannelSet();
+    if (in == CS::mono() && (out == CS::mono() || out == CS::stereo())) return true;    // Logic: Mono and Mono→Stereo inserts
     if (in != out) return false;
     for (auto& s : { CS::stereo(), CS::create5point1(), CS::create7point1(), CS::create5point1point4(), CS::create7point1point2(), CS::create7point1point4() })
         if (out == s) return true;
@@ -177,11 +178,30 @@ void OmegaProcessor::fillSettings (Settings& s)
 void OmegaProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
 {
     juce::ScopedNoDenormals nd;
-    const int n = buffer.getNumSamples();
-    if (n == 0) return;
+    const int total = buffer.getNumSamples();
+    if (total == 0) return;
     if (auto* ph = getPlayHead()) if (auto pos = ph->getPosition()) playing = pos->getIsPlaying();
+    // Mono → Stereo insert (Logic): the host fills only channel 0
+    if (getTotalNumInputChannels() == 1 && buffer.getNumChannels() >= 2) buffer.copyFrom (1, 0, buffer, 0, 0, total);
     if (licence().expired()) return;                        // trial over: untouched pass-through
-    if (n > dry.getNumSamples()) { dry.setSize (dry.getNumChannels(), n, false, false, true); tpBuf.setSize (tpBuf.getNumChannels(), n, false, false, true); }
+    // hosts may send a bigger block than announced (offline bounce): work in prepared-size pieces, never allocate
+    for (int start = 0; start < total; start += maxBlock)
+    {
+        const int len = juce::jmin (maxBlock, total - start);
+        juce::AudioBuffer<float> part (buffer.getArrayOfWritePointers(), buffer.getNumChannels(), start, len);
+        processChunk (part);
+    }
+}
+
+void OmegaProcessor::processChunk (juce::AudioBuffer<float>& buffer)
+{
+    const int n = buffer.getNumSamples();
+    // a NaN / inf from an earlier plug-in would poison every filter forever: replace it with silence
+    for (int c = 0; c < buffer.getNumChannels(); ++c)
+    {
+        float* x = buffer.getWritePointer (c);
+        for (int i = 0; i < n; ++i) if (! std::isfinite (x[i])) x[i] = 0.0f;
+    }
 
     meterIn.process (buffer.getArrayOfReadPointers(), n);
     float ip = 0; for (int c = 0; c < buffer.getNumChannels(); ++c) ip = std::max (ip, buffer.getMagnitude (c, 0, n));
@@ -314,7 +334,7 @@ void OmegaProcessor::balanceTone()
 
 void OmegaProcessor::startAutoInput()
 {
-    if (P ("autopilot")->load() > 0.5f) { autoPeak = -100.0f; snapLeft = 3.5f; autoSnap = true; return; }    // autopilot: just re-learn now
+    if (P ("autopilot")->load() > 0.5f) { autoPeak = -100.0f; snapLeft = 3.5f; autoSnap = true; autoLocked = false; learnSec = 0; return; }    // autopilot: re-learn now
     autoInputLeft = 6.0f; autoInputMax = -100.0f;
 }
 void OmegaProcessor::startLoudnessMatch() { loudLeft = 24.0f; loudWindowMax = -100.0f; loudStable = 0; }
@@ -336,11 +356,15 @@ void OmegaProcessor::timerCallback()
     // It listens to the loud parts (a slowly-falling peak of the short-term loudness), so it never rides the
     // music's own dynamics: verses stay softer than choruses. The first time you press play it also learns
     // the Target loudness once, so a new instance sounds finished in seconds.
-    if (P ("autopilot")->load() > 0.5f)
+    // During an offline bounce nothing may move: the render must equal what you heard.
+    // AUTOPILOT learns for ~20 s of music, then LOCKS (deterministic, like an engineer setting gain once).
+    if (P ("autopilot")->load() > 0.5f && ! isNonRealtime() && ! autoLocked)
     {
         const float rawST = meterIn.shortTerm.load();
         if (playing.load() && rawST > -50.0f)
         {
+            learnSec += dt;
+            if (learnSec > 20.0f && snapLeft <= 0) autoLocked = true;
             autoPeak = std::max (rawST, autoPeak - 0.35f * dt);           // falls 0.35 dB/s between loud parts
             const float want = juce::jlimit (-24.0f, 24.0f, -16.5f - autoPeak);
             const float cur = autoGainDb.load();
@@ -354,13 +378,13 @@ void OmegaProcessor::timerCallback()
             }
         }
     }
-    if (autoInputLeft > 0 && playing.load())
+    if (autoInputLeft > 0 && playing.load() && ! isNonRealtime())
     {
         autoInputMax = std::max (autoInputMax, meterIn.momentary.load());
         autoInputLeft -= dt;
         if (autoInputLeft <= 0 && autoInputMax > -60) setP ("input", juce::jlimit (-24.0f, 24.0f, -17.0f - autoInputMax));
     }
-    if (loudLeft > 0 && playing.load())
+    if (loudLeft > 0 && playing.load() && ! isNonRealtime())
     {
         static float window = 0; window += dt; loudLeft -= dt;
         loudWindowMax = std::max (loudWindowMax, outST);
@@ -492,6 +516,7 @@ void OmegaProcessor::getStateInformation (juce::MemoryBlock& dest)
     juce::String rb; for (auto v : refBands) rb << juce::String (v, 2) << ";";
     st.setProperty ("refBands", rb, nullptr);
     st.setProperty ("autoGain", autoGainDb.load(), nullptr); st.setProperty ("autoLoudDone", autoLoudDone, nullptr);
+    st.setProperty ("autoLocked", autoLocked.load(), nullptr);
     st.setProperty ("signature", currentSignature, nullptr);
     if (auto xml = st.createXml()) copyXmlToBinary (*xml, dest);
 }
@@ -507,7 +532,11 @@ void OmegaProcessor::setStateInformation (const void* data, int size)
     refName = st.getProperty ("refName", "").toString(); refLufs = (float) st.getProperty ("refLufs", -100.0f);
     auto parts = juce::StringArray::fromTokens (st.getProperty ("refBands", "").toString(), ";", "");
     for (int b = 0; b < 10 && b < parts.size(); ++b) refBands[(size_t) b] = parts[b].getFloatValue();
-    if (st.hasProperty ("autoGain")) { autoGainDb = (float) st.getProperty ("autoGain", 0.0f); snapLeft = 0; autoSnap = false; }
+    if (st.hasProperty ("autoGain"))
+    {
+        autoGainDb = (float) st.getProperty ("autoGain", 0.0f); snapLeft = 0; autoSnap = false;
+        autoLocked = (bool) st.getProperty ("autoLocked", true);          // a saved session reopens exactly as it was
+    }
     autoLoudDone = (bool) st.getProperty ("autoLoudDone", false);
     currentSignature = st.getProperty ("signature", "").toString();
     // sessions saved before 1.3 had no autopilot: keep them sounding exactly as they were

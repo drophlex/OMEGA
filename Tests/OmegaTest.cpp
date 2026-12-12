@@ -332,6 +332,164 @@ int main (int argc, char** argv)
         check (gms < 400 && sms < 120 && gi.isValid() && mo.isValid(), "sky images render fast");
     }
 
+
+    // 13. ENGINEERING BATTERY — what a mastering engineer (and Logic / auval / pluginval) will check
+    {
+        auto makeP = [&] (OmegaProcessor& q, Head& hq, double rate, int block, juce::AudioChannelSet in, juce::AudioChannelSet out)
+        {
+            q.setPlayHead (&hq);
+            juce::AudioProcessor::BusesLayout L; L.inputBuses.add (in); L.outputBuses.add (out);
+            q.setBusesLayout (L);
+            q.setPlayConfigDetails (in.size(), out.size(), rate, block); q.prepareToPlay (rate, block);
+            setP (q, "autopilot", 0.0f); setP (q, "target", 0.0f);
+        };
+        // 13a. latency is exact at every quality and sample rate (impulse lands on the reported sample)
+        bool latOk = true; juce::String latTxt;
+        for (double rate : { 44100.0, 48000.0, 96000.0, 192000.0 })
+            for (int qq = 0; qq < 3; ++qq)
+            {
+                OmegaProcessor q; Head hq;
+                q.apvts.getParameter ("quality")->setValueNotifyingHost (q.apvts.getParameter ("quality")->convertTo0to1 ((float) qq));
+                makeP (q, hq, rate, 256, juce::AudioChannelSet::stereo(), juce::AudioChannelSet::stereo());
+                setP (q, "amount", 0.0f); setP (q, "universe", 5.0f); setP (q, "ceiling", 0.0f);
+                const int lat = q.getLatencySamples();
+                // music in → find the delay where output lines up best with input (what PDC must match)
+                juce::Random nr (3); juce::AudioBuffer<float> b (2, 256); std::vector<float> xin, yout;
+                for (int k = 0; k < 400; ++k) { for (int i = 0; i < 256; ++i) { const float v = 0.03f * (nr.nextFloat() * 2 - 1); b.setSample (0, i, v); b.setSample (1, i, v); } for (int i = 0; i < 256; ++i) xin.push_back (b.getSample (0, i)); q.processBlock (b, midi); for (int i = 0; i < 256; ++i) yout.push_back (b.getSample (0, i)); }
+                int pk = -1; double best = -1e9;
+                for (int d = lat - 20; d <= lat + 20; ++d)
+                {
+                    double c = 0; for (size_t i = 20000; i < xin.size() - 1000; ++i) c += (double) xin[i] * yout[i + (size_t) d];
+                    if (c > best) { best = c; pk = d; }
+                }
+                if (pk != lat) latOk = false;
+                latTxt << (int) (rate / 1000) << "k/" << (1 << (qq + 1)) << "x:" << lat << (pk == lat ? "" : "(peak " + juce::String (pk) + ")") << " ";
+                q.setPlayHead (nullptr);
+            }
+        std::printf ("        latency (samples): %s\n", latTxt.toRawUTF8());
+        check (latOk, "latency reported = real delay (±1 sample) at 44.1/48/96/192 kHz × 2x/4x/8x");
+
+        // 13b. transparency at 0 %: frequency response flat, and the compare signal is sample-aligned
+        {
+            OmegaProcessor q; Head hq; makeP (q, hq, 48000, 512, juce::AudioChannelSet::stereo(), juce::AudioChannelSet::stereo());
+            setP (q, "amount", 0.0f); setP (q, "universe", 5.0f); setP (q, "ceiling", 0.0f);
+            float worst = 0; juce::String resp;
+            for (double f : { 30.0, 100.0, 1000.0, 5000.0, 10000.0, 16000.0, 19000.0 })
+            {
+                juce::AudioBuffer<float> b (2, 512); double ph = 0, eIn = 0, eOut = 0;
+                for (int k = 0; k < 120; ++k)
+                {
+                    for (int i = 0; i < 512; ++i) { const float v = 0.1f * (float) std::sin (ph); ph += 2 * M_PI * f / 48000; b.setSample (0, i, v); b.setSample (1, i, v); if (k >= 40) eIn += v * v; }
+                    q.processBlock (b, midi);
+                    for (int i = 0; i < 512; ++i) if (k >= 40) eOut += b.getSample (0, i) * b.getSample (0, i);
+                }
+                const float db = (float) (10 * std::log10 (eOut / eIn));
+                worst = std::max (worst, std::abs (db)); resp << (int) f << "Hz " << juce::String (db, 2) << "  ";
+            }
+            std::printf ("        response at 0 %%: %s\n", resp.toRawUTF8());
+            check (worst < 0.25f, "0 %: flat response 30 Hz – 19 kHz (±0.25 dB)");
+        }
+        // 13c. odd and oversized blocks (Logic bounces with bigger blocks) give the same result as normal blocks
+        {
+            int cfg = 0;
+            auto render = [&] (std::vector<int> sizes)
+            {
+                OmegaProcessor q; Head hq; makeP (q, hq, 48000, 512, juce::AudioChannelSet::stereo(), juce::AudioChannelSet::stereo());
+                setP (q, "universe", cfg >= 10 && cfg < 20 ? 0.0f : 3.0f); setP (q, "amount", cfg == 1 ? 0.0f : 0.8f); setP (q, "drive", cfg >= 1 ? 0.0f : 6.0f);
+                if (cfg >= 20) { setP (q, "universe", 5.0f); setP (q, "amount", 0.0f); setP (q, cfg == 20 ? "glue" : cfg == 21 ? "punch" : cfg == 22 ? "tame" : cfg == 23 ? "harmonics" : cfg == 24 ? "clip" : "width", 1.0f); }
+                if (cfg == 0) { setP (q, "magic", 0.5f); setP (q, "warmth", 0.5f); setP (q, "stardust", 0.5f); }
+                Song sg; std::vector<float> out; size_t si = 0;
+                for (int done = 0; done < 48000 * 4; )
+                {
+                    const int n = sizes[si++ % sizes.size()];
+                    juce::AudioBuffer<float> b (2, n); sg.fill (b, 0.2f); q.processBlock (b, midi);
+                    for (int i = 0; i < n; ++i) out.push_back (b.getSample (0, i));
+                    done += n;
+                }
+                q.setPlayHead (nullptr);
+                return out;
+            };
+            cfg = 0;
+            auto a = render ({ 512 }), b2 = render ({ 1, 7, 33, 997, 4096, 64, 2048 });
+            double maxd = 0; bool fin = true;
+            for (size_t i = 0; i < std::min (a.size(), b2.size()); ++i) { maxd = std::max (maxd, (double) std::abs (a[i] - b2[i])); fin = fin && std::isfinite (b2[i]); }
+            std::printf ("        block sizes 1…4096 vs 512: max difference %.2e\n", maxd);
+            check (fin && maxd < 2e-3, "any block size (1 … 4096, bigger than announced) → same sound, no crash");
+        }
+        // 13d. mono, mono→stereo and 7.1.4 layouts
+        {
+            OmegaProcessor q; Head hq; makeP (q, hq, 48000, 512, juce::AudioChannelSet::mono(), juce::AudioChannelSet::mono());
+            setP (q, "universe", 1.0f); setP (q, "amount", 0.7f);
+            juce::AudioBuffer<float> b (1, 512); Song sg; bool ok = true;
+            for (int k = 0; k < 200; ++k) { juce::AudioBuffer<float> t (2, 512); sg.fill (t, 0.2f); b.copyFrom (0, 0, t, 0, 0, 512); q.processBlock (b, midi); for (int i = 0; i < 512; ++i) ok = ok && std::isfinite (b.getSample (0, i)) && std::abs (b.getSample (0, i)) <= 1.0f; }
+            check (ok && q.isBusesLayoutSupported (q.getBusesLayout()), "mono track: supported and clean");
+            q.setPlayHead (nullptr);
+            OmegaProcessor m; Head hm; makeP (m, hm, 48000, 512, juce::AudioChannelSet::mono(), juce::AudioChannelSet::stereo());
+            setP (m, "universe", 0.0f); setP (m, "amount", 0.5f);
+            juce::AudioBuffer<float> s2 (2, 512); bool same = true; bool fin = true;
+            for (int k = 0; k < 200; ++k) { juce::AudioBuffer<float> t (2, 512); sg.fill (t, 0.2f); s2.copyFrom (0, 0, t, 0, 0, 512); s2.clear (1, 0, 512); m.processBlock (s2, midi);
+                for (int i = 0; i < 512; ++i) { fin = fin && std::isfinite (s2.getSample (1, i)); if (k > 20) same = same && std::abs (s2.getSample (0, i) - s2.getSample (1, i)) < 1e-4f; } }
+            check (fin && same, "mono → stereo insert (Logic): both sides carry the signal");
+            m.setPlayHead (nullptr);
+        }
+        // 13e. garbage in (NaN / inf) never poisons the master bus
+        {
+            OmegaProcessor q; Head hq; makeP (q, hq, 48000, 512, juce::AudioChannelSet::stereo(), juce::AudioChannelSet::stereo());
+            juce::AudioBuffer<float> b (2, 512); Song sg; bool ok = true;
+            for (int k = 0; k < 100; ++k)
+            {
+                sg.fill (b, 0.2f);
+                if (k == 30) { b.setSample (0, 10, std::numeric_limits<float>::quiet_NaN()); b.setSample (1, 11, std::numeric_limits<float>::infinity()); }
+                q.processBlock (b, midi);
+                if (k > 40) for (int c = 0; c < 2; ++c) for (int i = 0; i < 512; ++i) ok = ok && std::isfinite (b.getSample (c, i));
+            }
+            check (ok, "a NaN / inf from another plug-in is absorbed (audio recovers immediately)");
+            q.setPlayHead (nullptr);
+        }
+        // 13f. offline bounce is deterministic: two bounces of the same song with AUTOPILOT on are bit-identical
+        {
+            auto bounce = [&]
+            {
+                OmegaProcessor q; Head hq; makeP (q, hq, 48000, 1024, juce::AudioChannelSet::stereo(), juce::AudioChannelSet::stereo());
+                setP (q, "autopilot", 1.0f); setP (q, "target", 1.0f); q.setNonRealtime (true);
+                Song sg; std::vector<float> out; juce::AudioBuffer<float> b (2, 1024);
+                for (int k = 0; k < 600; ++k) { sg.fill (b, 0.15f); q.processBlock (b, midi); hq.pos += 1024; if (k % 3 == 0) pump (1); for (int i = 0; i < 1024; i += 7) out.push_back (b.getSample (0, i)); }
+                const float g = q.autoGainDb.load(), d = q.apvts.getRawParameterValue ("drive")->load();
+                q.setPlayHead (nullptr);
+                return std::make_tuple (out, g, d);
+            };
+            auto [o1, g1, d1] = bounce(); auto [o2, g2, d2] = bounce();
+            check (o1 == o2 && g1 == 0.0f && d1 == 0.0f, "offline bounce: nothing moves by itself, two bounces are identical");
+        }
+        // 13g. every setting survives save → reopen exactly
+        {
+            OmegaProcessor a; juce::Random r (99);
+            for (auto* prm : a.getParameters()) prm->setValueNotifyingHost (r.nextFloat());
+            juce::MemoryBlock mb; a.getStateInformation (mb);
+            OmegaProcessor b; b.setStateInformation (mb.getData(), (int) mb.getSize());
+            bool same = true; juce::String bad;
+            auto pa = a.getParameters(), pb = b.getParameters();
+            for (int i = 0; i < pa.size(); ++i) if (pa[i]->getText (pa[i]->getValue(), 40) != pb[i]->getText (pb[i]->getValue(), 40) && ! pa[i]->getName (40).startsWith ("Compare") && ! pa[i]->getName (40).startsWith ("Delta")) { same = false; bad << pa[i]->getName (30) << " "; }
+            if (! same) std::printf ("        not restored: %s\n", bad.toRawUTF8());
+            check (same, "save / reopen restores every parameter exactly");
+        }
+        // 13h. random automation of everything at once: never above the ceiling, never NaN
+        {
+            OmegaProcessor q; Head hq; makeP (q, hq, 44100, 256, juce::AudioChannelSet::stereo(), juce::AudioChannelSet::stereo());
+            juce::Random r (7); Song sg; juce::AudioBuffer<float> b (2, 256); bool ok = true; float tpMax = -100;
+            for (int k = 0; k < 3000; ++k)
+            {
+                if (k % 8 == 0) for (auto* prm : q.getParameters()) if (prm->isAutomatable() && prm->getName (20) != "Compare (level-matched)" && ! prm->getName (20).startsWith ("Delta")) prm->setValueNotifyingHost (r.nextFloat());
+                const float ceil = q.apvts.getRawParameterValue ("ceiling")->load();
+                sg.fill (b, 0.4f); q.processBlock (b, midi);
+                for (int c = 0; c < 2; ++c) for (int i = 0; i < 256; ++i) { const float v = b.getSample (c, i); ok = ok && std::isfinite (v) && std::abs (v) <= juce::Decibels::decibelsToGain (ceil) * 1.0001f + 1e-6f; }
+                tpMax = std::max (tpMax, juce::Decibels::gainToDecibels (b.getMagnitude (0, 256)));
+            }
+            check (ok, "3000 blocks of random automation: finite and never over the ceiling (sample peak)");
+            q.setPlayHead (nullptr);
+        }
+    }
+
     // 11. signatures survive across instances
     {
         setP (p, "universe", 3.0f); setP (p, "amount", 0.81f); setP (p, "warmth", 0.4f); setP (p, "stardust", 0.25f);

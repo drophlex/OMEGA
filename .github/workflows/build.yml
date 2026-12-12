@@ -27,13 +27,43 @@ jobs:
         shell: bash
         run: |
           if [ "${{ matrix.name }}" = "macOS" ]; then
-            cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_BUILD_TYPE=Release
+            cmake -B build -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" -DCMAKE_BUILD_TYPE=Release -DOM_BUILD_TESTS=ON
           else
             cmake -B build -DCMAKE_BUILD_TYPE=Release
           fi
 
       - name: Build
         run: cmake --build build --config Release --parallel 4
+
+      # ── quality gate: nothing ships unless every check passes ──
+      - name: Engineering tests (latency, null, block sizes, layouts, bounce determinism, ceiling…)
+        if: matrix.name == 'macOS'
+        run: |
+          cmake --build build --config Release --target OmegaTest --parallel 4
+          ./build/OmegaTest_artefacts/Release/OmegaTest
+
+      - name: Validate on macOS — auval (what Logic runs) + pluginval strictness 10 (AU and VST3)
+        if: matrix.name == 'macOS'
+        run: |
+          mkdir -p ~/Library/Audio/Plug-Ins/Components
+          cp -R build/Omega_artefacts/Release/AU/Omega.component ~/Library/Audio/Plug-Ins/Components/
+          killall -9 AudioComponentRegistrar 2>/dev/null || true
+          sleep 2
+          auval -a | grep -i -E "omega|plrs" || true
+          auval -strict -v aufx Omga Plrs
+          curl -sL -o pv.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_macOS.zip
+          unzip -q pv.zip
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process --timeout-ms 900000 --validate build/Omega_artefacts/Release/VST3/Omega.vst3
+          ./pluginval.app/Contents/MacOS/pluginval --strictness-level 10 --validate-in-process --timeout-ms 900000 --validate ~/Library/Audio/Plug-Ins/Components/Omega.component
+
+      - name: Validate on Windows — pluginval strictness 10 (VST3)
+        if: matrix.name == 'Windows'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pv.zip
+          Expand-Archive pv.zip -DestinationPath pv
+          .\pv\pluginval.exe --strictness-level 10 --validate-in-process --timeout-ms 900000 --validate "build\Omega_artefacts\Release\VST3\Omega.vst3"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Signing certificates (macOS, only when the Apple Developer secrets exist)
         if: matrix.name == 'macOS' && env.MAC_CERTS_P12 != ''
