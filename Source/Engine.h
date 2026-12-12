@@ -299,11 +299,39 @@ public:
         // L/R pair for stereo processing
         lch = 0; rch = numCh > 1 ? 1 : 0;
         oversampler = std::make_unique<juce::dsp::Oversampling<float>> ((size_t) numCh, (size_t) osLog2,
-                          juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, true);
+                          juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);   // linear phase: exact latency, nulls, no phase smear
         oversampler->initProcessing ((size_t) maxBlock);
         osRate = sr * (double) (1 << osLog2);
         // lookahead limiter at the oversampled rate (1.5 ms)
         laLen = juce::jmax (4, (int) std::round (0.0015 * osRate));
+        {
+            // make the total delay a whole number of samples at the host rate, so the reported latency is exact
+            const double f = (double) (1 << osLog2);
+            // measure the oversampler's real group delay (an impulse through an identical up/down pair)
+            double osLat = oversampler->getLatencyInSamples();
+            {
+                juce::dsp::Oversampling<float> t (1, (size_t) osLog2, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, true);
+                t.initProcessing (256);
+                std::vector<float> resp; juce::AudioBuffer<float> ib (1, 256);
+                for (int k = 0; k < 4; ++k)
+                {
+                    ib.clear(); if (k == 0) ib.setSample (0, 0, 1.0f);
+                    juce::dsp::AudioBlock<float> blk (ib); auto up = t.processSamplesUp (blk); juce::ignoreUnused (up); t.processSamplesDown (blk);
+                    for (int i = 0; i < 256; ++i) resp.push_back (ib.getSample (0, i));
+                }
+                int pk = 0; for (int i = 1; i < (int) resp.size(); ++i) if (std::abs (resp[(size_t) i]) > std::abs (resp[(size_t) pk])) pk = i;
+                double frac = 0;
+                if (pk > 0 && pk + 1 < (int) resp.size())
+                {
+                    const double a = resp[(size_t) pk - 1], b = resp[(size_t) pk], c = resp[(size_t) pk + 1], den = a - 2 * b + c;
+                    if (std::abs (den) > 1e-12) frac = 0.5 * (a - c) / den;
+                }
+                osLat = (double) pk + frac;
+            }
+            osLatency = osLat;
+            const double want = std::ceil (osLat + (double) laLen / f - 1e-6);
+            laLen = juce::jmax (4, (int) std::round ((want - osLat) * f));
+        }
         laDelay.assign ((size_t) numCh, std::vector<float> ((size_t) laLen + 2, 0.0f));
         laPos = 0;
         minQ.assign ((size_t) laLen * 4 + 8, { 0, 1.0f }); qHead = qTail = 0; idx = 0;
@@ -481,26 +509,30 @@ public:
         if (nc >= 2)
         {
             float* L = ch[lch]; float* R = ch[rch];
+            // sample-accurate (independent of the host's block size): correlation follower + phase guard
+            const float cK = std::exp (-1.0f / (0.07f * (float) sr)), wK = 1.0f - std::exp (-1.0f / (0.04f * (float) sr));
+            const float wBase = widthTarget;
+            float cc = corr.load();
             for (int i = 0; i < n; ++i)
             {
                 const float l = L[i], r = R[i];
-                corrN = l * r + 0.9997f * (corrN - l * r);
-                corrD1 = l * l + 0.9997f * (corrD1 - l * l);
-                corrD2 = r * r + 0.9997f * (corrD2 - r * r);
-            }
-            const float cc = corrN / std::sqrt (corrD1 * corrD2 + 1e-12f);
-            corr.store (cc);
-            // guard: never let the widener push correlation below ~0.15
-            if (cc < 0.35f) widthTarget = std::min (widthTarget, 1.0f + 0.4f * wAmt * sat01 ((cc - 0.15f) / 0.2f));
-            for (int i = 0; i < n; ++i)
-            {
-                widthSm += 0.0005f * (widthTarget - widthSm);
-                const float mid = 0.5f * (L[i] + R[i]); float side = 0.5f * (L[i] - R[i]);
+                corrN = l * r + cK * (corrN - l * r);
+                corrD1 = l * l + cK * (corrD1 - l * l);
+                corrD2 = r * r + cK * (corrD2 - r * r);
+                if ((++corrTick & 15) == 0)
+                {
+                    cc = corrN / std::sqrt (corrD1 * corrD2 + 1e-12f);
+                    // guard: never let the widener push correlation below ~0.15
+                    widthGuard = cc < 0.35f ? std::min (wBase, 1.0f + 0.4f * wAmt * sat01 ((cc - 0.15f) / 0.2f)) : wBase;
+                }
+                widthSm += wK * (widthGuard - widthSm);
+                const float mid = 0.5f * (l + r); float side = 0.5f * (l - r);
                 const float sideHi = sideHp[0].process (side);
                 const float sideLo = side - sideHi;
                 side = (monoBassOn ? 0.0f : sideLo) + sideHi * widthSm;
                 L[i] = mid + side; R[i] = mid - side;
             }
+            corr.store (cc);
             widthNow.store (widthSm);
         }
 
@@ -613,7 +645,7 @@ public:
 private:
     void updateLatency()
     {
-        latency = declick.latency() + (int) std::round (oversampler->getLatencyInSamples() + (double) laLen / (double) (1 << osLog2));
+        latency = declick.latency() + (int) std::round (osLatency + (double) laLen / (double) (1 << osLog2));
     }
 
     // effective amounts (Universe × OMEGA amount + user offsets), smoothed between blocks
@@ -712,7 +744,7 @@ private:
     bool monoBassOn = false, monoSubOn = false, matchOn = false, force = true;
     Settings last; float lastMatch = -1, lastMono = -1; std::array<float, 10> lastMatchDb {};
     // limiter
-    int laLen = 64, laPos = 0;
+    int laLen = 64, laPos = 0; double osLatency = 0; unsigned corrTick = 0; float widthGuard = 1.0f;
     std::vector<std::vector<float>> laDelay;
     std::vector<std::pair<long long, float>> minQ; long long qHead = 0, qTail = 0, idx = 0;
     std::vector<float> boxBuf; double boxSum = 0; int boxPos = 0;

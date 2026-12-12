@@ -149,6 +149,7 @@ private:
     std::vector<std::unique_ptr<K>> mainKnobs, advKnobs, proKnobs;
     std::unique_ptr<BA> cmpAtt, delAtt, apAtt;
     int proPage = 0;           // 0 SCULPT, 1 PRO
+    bool lastAp = true;
     void refreshSignatures();
     void layKnob (K& k, juce::Rectangle<int> cell);
     std::unique_ptr<CA> tgtAtt, qAtt;

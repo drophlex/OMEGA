@@ -54,7 +54,9 @@ public:
     void startAutoInput();
     void startLoudnessMatch();
     bool isAutoInput() { return autoInputLeft > 0 || (autopilotOn() && autoSnap); }
-    std::atomic<float> autoGainDb { 0.0f };          // autopilot input correction (dB), on top of the Input knob
+    std::atomic<float> autoGainDb { 0.0f };
+    std::atomic<bool> autoLocked { false };          // autopilot finished learning: gain is fixed until RE-LEARN
+    void processChunk (juce::AudioBuffer<float>&);          // autopilot input correction (dB), on top of the Input knob
     bool autopilotOn() { return P ("autopilot")->load() > 0.5f; }
 
     // MAGIC: clicks fixed (for the UI counter)
@@ -121,7 +123,7 @@ private:
     std::vector<float> histOut, histIn; int histPos = 0;
     std::array<double, 10> accOut {}, accIn {}; double accN = 0;
     float autoInputLeft = 0, autoInputMax = -100, loudLeft = 0, loudWindowMax = -100; int loudStable = 0;
-    float autoPeak = -100, autoPlaySec = 0, snapLeft = 3.5f; bool autoSnap = true, autoLoudDone = false;
+    float autoPeak = -100, autoPlaySec = 0, snapLeft = 3.5f, learnSec = 0; bool autoSnap = true, autoLoudDone = false;
     std::array<juce::ValueTree, 2> snapshots;
     std::unique_ptr<juce::Thread> renderThread;
     std::array<std::atomic<float>, 10> matchCurve;

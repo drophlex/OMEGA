@@ -914,16 +914,18 @@ void OmegaEditor::timerCallback()
     if (advanced && proPage == 1) { sun.tick (1.0f / 30.0f); magic.tick (1.0f / 30.0f); }
     {
         const bool ap = proc.autopilotOn();
-        autoIn.setVisible (! ap);
         autoLabel.setVisible (ap);
         const float ag = proc.autoGainDb.load();
-        autoLabel.setText (ap ? tr ("riding").replace ("%s", (ag >= 0 ? "+" : "") + juce::String (ag, 1)).toUpperCase() : juce::String(), juce::dontSendNotification);
+        const bool locked = proc.autoLocked.load();
+        autoLabel.setText (ap ? (tr (locked ? "apLocked" : "apLearning") + "  " + (ag >= 0 ? "+" : "") + juce::String (ag, 1) + " dB").toUpperCase() : juce::String(), juce::dontSendNotification);
+        autoLabel.setColour (juce::Label::textColourId, locked ? C::green : C::yellow);
+        if (ap != lastAp) { lastAp = ap; resized(); }
     }
     const int u = (int) proc.apvts.getRawParameterValue ("universe")->load();
     for (int i = 0; i < kNumUniverses; ++i) uni[i].setToggleState (i == u, juce::dontSendNotification);
     snapA.setToggleState (proc.currentSnapshot == 0, juce::dontSendNotification);
     snapB.setToggleState (proc.currentSnapshot == 1, juce::dontSendNotification);
-    autoIn.setButtonText (proc.isAutoInput() ? tr ("learning") : tr ("autoInput")); autoIn.setToggleState (proc.isAutoInput(), juce::dontSendNotification);
+    autoIn.setButtonText (proc.isAutoInput() ? tr ("learning") : (proc.autopilotOn() ? tr ("relearn") : tr ("autoInput"))); autoIn.setToggleState (proc.isAutoInput(), juce::dontSendNotification);
     learnLoud.setButtonText (proc.isLoudMatch() ? tr ("learning") : tr ("learnLoud")); learnLoud.setToggleState (proc.isLoudMatch(), juce::dontSendNotification);
     const int ti = (int) proc.apvts.getRawParameterValue ("target")->load();
     outMeter.target = ti > 0 ? OmegaProcessor::targetLufs (ti) : -100.0f;
@@ -965,7 +967,7 @@ void OmegaEditor::paint (juce::Graphics& g)
     const float tx = 64.0f + juce::GlyphArrangement::getStringWidth (display (54), "OMEGA") + 10.0f;
     text (g, fromU8 ("オメガ"), { tx, 8, 80, 22 }, jp (15), C::ink);
     tech (g, "MSTR.PRCSSR", { tx, 30, 130, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
-    tech (g, "PSL // MID.YUC // V1.3.1", { tx, 42, 140, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
+    tech (g, "PSL // MID.YUC // V1.3.2", { tx, 42, 140, 12 }, C::ink, juce::Justification::centredLeft, 8.5f);
     g.setColour (C::ink); g.fillRect (0.0f, 64.0f, R.getWidth(), 2.0f);
     auto L = R.withTrimmedTop (66).withWidth (240).reduced (12, 10);
     sectionTab (g, L.withHeight (16), "01", tr ("input"), fromU8 ("入力"), KEY);
@@ -1029,7 +1031,9 @@ void OmegaEditor::resized()
     inMeter.setBounds (lk.withTrimmedLeft (118));
     left.removeFromTop (8);
     autopilotBtn.setBounds (left.removeFromTop (32)); left.removeFromTop (4);
-    { auto row = left.removeFromTop (24); autoIn.setBounds (row); autoLabel.setBounds (row); }
+    { auto row = left.removeFromTop (24);
+      if (proc.autopilotOn()) { autoIn.setBounds (row.removeFromRight (86)); row.removeFromRight (4); autoLabel.setBounds (row); }
+      else autoIn.setBounds (row); }
     left.removeFromTop (30);
     compass.setBounds (left.removeFromTop (156)); left.removeFromTop (6);
     balanceBtn.setBounds (left.removeFromTop (30));
